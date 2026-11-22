@@ -65,8 +65,8 @@ Ogni sorgente (oscillatori, batteria, arp) occupa una parte dell'**headroom** de
 ## 4. Forme d'onda, inviluppo e danni
 
 ### Debolezze
-- Nemico debole a quella forma d'onda: **danno ×2**. Altrimenti: **×0.5**.
-- Le onde di batteria sono neutre (×1), ma l'armatura le riduce.
+- Nemico debole a quella forma d'onda: **danno ×2**. Altrimenti: **×0.4**.
+- Le onde di batteria sono neutre (×1), ma l'armatura le riduce e perdono energia allargandosi (fino a −55% a fine corsa): sono un supporto a media distanza, l'arma principale resta l'aura con la forma d'onda giusta.
 
 | Forma d'onda | Colore | Tratto speciale |
 |---|---|---|
@@ -90,11 +90,11 @@ Ogni colpo genera un anello che parte dal centro e colpisce una volta ogni nemic
 
 | Strumento | Danno | Portata | Note |
 |---|---|---|---|
-| HI-HAT | 0.7 | 4.5 | tante onde piccole e veloci |
-| KICK | 4 | 8.5 | spinta |
-| 808 | 7 | 12 | onda lenta, spessa, potente |
-| SNARE / CLAP | 3 / 2.5 | 7.5 / 7 | |
-| GATED SNARE | 5.5 | 10 | darksynth |
+| HI-HAT | 0.56 | 3.6 | tante onde piccole e veloci |
+| KICK | 3.2 | 6.5 | spinta |
+| 808 | 5.6 | 8.5 | onda lenta, spessa, potente |
+| SNARE / CLAP | 2.4 / 2 | 5.5 / 5 | |
+| GATED SNARE | 4.4 | 7.5 | darksynth |
 
 DARK 115: anelli +22% danno e +18% portata (compensa il tempo più lento).
 
@@ -114,27 +114,68 @@ DARK 115: anelli +22% danno e +18% portata (compensa il tempo più lento).
 
 ## 5. Nemici (mostri del rumore)
 
-| Nemico | Debolezza | Bersaglio | Note |
-|---|---|---|---|
-| HUM | SINE | console | blob lento, avanza a scatti sul beat |
-| GLITCH | SQUARE | **giocatore** | si teletrasporta ogni 2 beat |
-| SHRED | SAW | console | velocissimo, armatura −40% |
-| WOBBLER | TRI | console | grosso, si divide in 2 MINI WOB |
-| FEEDBACK (boss) | cambia ogni 4 battute | console | evoca HUM. Avviso 1 battuta prima |
-| LARSEN (boss) | cambia ogni 2 battute | console | evoca GLITCH |
+| Nemico | Debolezza | Bersaglio | Vita | Velocità | Note |
+|---|---|---|---|---|---|
+| HUM | SINE | console | 34 | 1.32 | blob, avanza a scatti sul beat |
+| GLITCH | SQUARE | **giocatore** | 28 | 2.1 | si teletrasporta ogni 2 beat |
+| SHRED | SAW | console | 27 | 2.85 | velocissimo, armatura −40% |
+| WOBBLER | TRI | console | 96 | 0.86 | grosso, si divide in 2 MINI WOB |
+| FEEDBACK (boss) | cambia ogni **6** battute | console | 660 | 0.38 | evoca 2 HUM ogni 4 battute |
+| LARSEN (boss) | cambia ogni **4** battute | console | 1100 | 0.40 | evoca 2 GLITCH ogni 4 battute |
 
-La vita dei nemici cresce dell'11% per ondata. I nemici colpiti con la forma d'onda giusta emettono scintille del loro colore, così si capisce subito se il synth è impostato bene.
+- La vita dei nemici normali cresce del **19% per ondata**, e il numero di nemici del 6% per ondata.
+- I boss crescono solo del 4% per ondata: la sfida è il cambio di debolezza, avvisato una battuta prima.
+- I boss **non arrivano alla console**: si fermano sul bordo dell'aura ed emettono un urlo di feedback **una volta per battuta** (4 danni), visibile come un anello rosso. I nemici colpiti con la forma d'onda giusta emettono scintille del loro colore, così si capisce subito se il synth è impostato bene.
 
 ---
 
 ## 6. Quick time event
 
-- **DRUM FILL**: compare casualmente ogni 10-18 battute. Hai una battuta per digitare 4 tasti WASD, poi SPAZIO sul primo beat. Con Perfect o Good parte un fill di tom e rullante con anelli potenziati (×2.2 / ×1.4) e un po' di hype.
-- **DROP**: la barra HYPE si riempie uccidendo nemici. Quando è piena, SPAZIO alla console avvia un **build-up** di 2 battute (riser + rullata). Digiti 6 tasti e premi SPAZIO sul drop.
+- **DRUM FILL**: compare casualmente ogni 10-18 battute. Hai **due battute** per digitare **3 tasti** WASD, poi SPAZIO sul primo beat. Parte un fill di tom e rullante con anelli potenziati (Perfect ×2.2, Good ×1.5, OK ×1.15) e un po' di hype.
+- **DROP**: la barra HYPE si riempie uccidendo nemici. Quando è piena, SPAZIO alla console avvia un **build-up** di 2 battute (riser + rullata). Digiti **4 tasti** e premi SPAZIO sul drop.
   - Perfect: forte danno a tutti, stordimento, **danni ×2 per 2 battute**.
-  - Good: danno medio, ×1.5.
-  - Miss: drop moscio.
-- Finestre di timing: Perfect ±65 ms, Good ±150 ms (compensando la latenza audio).
+  - Good: danno medio, ×1.5 per 2 battute.
+  - OK: sequenza giusta ma SPAZIO fuori tempo, drop a metà potenza.
+  - Miss: sequenza incompleta, drop moscio.
+- Le combo perdonano: un tasto sbagliato **non azzera** la sequenza (basta premere quello giusto) e SPAZIO premuto prima di finire non brucia il tentativo.
+- Finestre di timing: Perfect ±90 ms, Good ±200 ms (compensando la latenza audio).
+
+---
+
+## 6b. Musica: l'arrangiatore
+
+La musica è generata dal vivo e segue la partita, così non ripete per minuti lo stesso giro. Tutto ciò che l'arrangiatore aggiunge è **solo audio**: anelli e danni restano quelli del loop di batteria scelto, quindi il bilanciamento non dipende dalla sezione.
+
+- **Frasi di 8 battute** che si alternano: STROFA → RITORNELLO → VARIAZIONE → CLIMAX, poi da capo. La sezione corrente è indicata sotto il riquadro centrale dell'HUD.
+- Ogni sezione ha la sua **progressione di accordi** (quattro per genere, compresa una per il boss) e il suo **giro di basso** sul drone: tonica, ottave, quinte o arpeggio di triade. Il giro scatta su ogni gate dell'inviluppo, o su ogni beat in HOLD.
+
+| Sezione | Strati |
+|---|---|
+| STROFA | drone + batteria, asciutta |
+| RITORNELLO | pad di accordi, melodia con eco a tempo, shaker, swing sugli hi-hat |
+| VARIAZIONE | progressione alternativa, stab "supersaw" sui controtempi |
+| CLIMAX | progressione di climax, pad + melodia + stab + shaker |
+| BREAK | nel backstage: batteria filtrata, pad e melodia rada |
+| BOSS | progressione minacciosa, sirena e strati pieni finché il boss è vivo |
+
+- Le melodie usano motivi a domanda e risposta che cambiano a ogni frase. Gli stab e le melodie compaiono solo quando ci sono abbastanza nemici: nelle pause la musica respira.
+- Ornamenti: mini-fill a fine frase, crash a inizio frase, riser prima di RITORNELLO e CLIMAX, kick e open-hat di passaggio ogni 4 battute, hi-hat con accenti umanizzati.
+
+---
+
+## 6c. Bilanciamento
+
+Il gioco è tarato con playtest automatici (`tools/balance/`): un bot gioca le 10 ondate in tempo accelerato con tre livelli di abilità. I livelli differiscono per frequenza e ritardo nel cambiare forma d'onda, probabilità di errore e precisione nei QTE. Quando la console sta per cadere il bot conta una "morte" e ricarica, così si misurano anche le ondate successive.
+
+HP minimo della console per ondata (media su 6 partite per livello):
+
+| | Prima: ondate normali | Prima: FEEDBACK | Prima: LARSEN | Ora: ondate normali | Ora: FEEDBACK | Ora: LARSEN |
+|---|---|---|---|---|---|---|
+| esperto | 100% | ~5 morti a partita | ~25 morti a partita | 99-100% | 81% | 72% |
+| medio | 100% | ~7 morti | ~29 morti | 100% | 73% | 67% |
+| casual | 100% | ~10 morti | ~49 morti | 95-100% | 66% | 60% |
+
+Prima i nemici normali morivano in media a 14-15 caselle dalla console, colpiti dagli anelli di batteria quasi appena entrati in campo. Ora arrivano fino a circa 2 caselle, in ondate più lunghe e affollate (fino a ~90 nemici vivi nell'ondata 9). Il bot è più preciso di una persona nel cambiare forma d'onda, quindi una persona sentirà un po' più di pressione.
 
 ---
 

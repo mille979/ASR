@@ -1,6 +1,6 @@
 // Il synth "ASR-01": pannello stile VST in pixel art che si apre dal basso.
 import {
-  CONSOLES, DRUM_ROWS, DrumInst, GATES, GATE_STEPS, GENRES, LFO_RATES, LOOPS, LOOP_BY_ID, WAVES, WAVE_COLOR, WAVE_NAME, WAVE_TRAIT, Wave,
+  CONSOLES, DRUM_ROWS, DrumInst, GATES, GATE_STEPS, GENRES, LFO_RATES, LOOPS, LOOP_BY_ID, OTHER_MULT, WAVES, WAVE_COLOR, WAVE_NAME, WAVE_TRAIT, WEAK_MULT, Wave,
 } from '../core/config';
 import { attackBeats, currentLoopId, cutoffDamageMult, cutoffRadiusMult, loopOwned, makeSegment, releaseBeats, segLevel, stepDurFor } from '../core/patch';
 import { clamp } from '../core/util';
@@ -185,7 +185,7 @@ export class SynthPanel {
       const bx = x + 6 + (i % 2) * 34;
       const by = y + 12 + Math.floor(i / 2) * 17;
       const lit = s.osc1.wave === w;
-      const tip = `${WAVE_NAME[w]}: x2 danno contro i nemici deboli a ${WAVE_NAME[w]}, x0.5 contro gli altri. ${WAVE_TRAIT[w]}.`;
+      const tip = `${WAVE_NAME[w]}: x${WEAK_MULT} danno contro i nemici deboli a ${WAVE_NAME[w]}, x${OTHER_MULT} contro gli altri. ${WAVE_TRAIT[w]}.`;
       if (this.gui.pad('o1-' + w, bx, by, 30, 14, lit, WAVE_COLOR[w], tip, (c, px0, py0) => c.drawImage(this.icon(w, lit ? WAVE_COLOR[w] : '#6a6878'), px0 + 9, py0 + 4), { pending: lit && g.live.osc1.wave !== w }))
         s.osc1.wave = w;
     });

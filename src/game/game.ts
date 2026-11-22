@@ -1,5 +1,6 @@
 import { AudioEngine } from '../audio/audio';
 import { StepEvent, Transport } from '../audio/transport';
+import { SectionId } from '../audio/arranger';
 import {
   ARENA, ARP_DMG, AURA_BASE_RADIUS, AURA_DPS, BOOTH_POS, CONSOLES, CONSOLE_HP, DOCK_RADIUS, DrumInst, ENEMIES, EnemyDef, EnemyKind,
   GENRES, HYPE_BASE, KO_BARS, LFO_STEPS, LOOP_BY_ID, LOOT_LIFE_BARS, OTHER_MULT, PLAYER_HP, PLAYER_SPEED, PUNCH_DPS, REPAIR_COST,
@@ -14,7 +15,7 @@ import { consoleFrames, consolePumpFrame, speakerFrames } from '../gfx/gear';
 import { art } from '../gfx/sprites';
 import { Input, KeyEv } from '../input';
 import { WSprite, World } from '../world/world';
-import { Side, WaveDef, hpScale, waveDef } from './waves';
+import { Side, WaveDef, bossHpScale, hpScale, waveDef } from './waves';
 
 export type Phase = 'title' | 'playing' | 'intermission' | 'gameover' | 'victory';
 
@@ -164,16 +165,18 @@ export interface QteState {
   target: number; // tempo audio del downbeat
   targetBar: number;
   start: number;
-  result: '' | 'PERFECT' | 'GOOD' | 'MISS';
+  result: '' | 'PERFECT' | 'GOOD' | 'OK' | 'MISS';
+  wrongT: number;
   resultT: number;
   pressed: boolean;
 }
 
 const KEY_LABEL: Record<string, string> = { KeyW: 'W', KeyA: 'A', KeyS: 'S', KeyD: 'D' };
 const QTE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
-const PERFECT_WIN = 0.065;
-const GOOD_WIN = 0.15;
+const PERFECT_WIN = 0.09;
+const GOOD_WIN = 0.2;
 const CONSOLE_BOX = { x0: -1.75, x1: 1.75, z0: -0.4, z1: 0.55 };
+const BOSS_RANGE = 4.4;
 
 export class Game {
   eng: AudioEngine;
@@ -205,6 +208,8 @@ export class Game {
   lastBarTime = 0;
   beatFlash = 0;
   applyFlash = 0;
+  section: SectionId = 'A';
+  sectionFlash = 0;
   now = 0;
   // ondate
   waveDefCur: WaveDef | null = null;
@@ -677,7 +682,12 @@ export class Game {
 
   private makeSeq(n: number) {
     const s: string[] = [];
-    for (let i = 0; i < n; i++) s.push(pick(QTE_KEYS));
+    for (let i = 0; i < n; i++) {
+      let k = pick(QTE_KEYS);
+      // niente tre tasti uguali di fila
+      while (i >= 2 && k === s[i - 1] && k === s[i - 2]) k = pick(QTE_KEYS);
+      s.push(k);
+    }
     return s;
   }
 
@@ -694,7 +704,8 @@ export class Game {
       q.idx++;
       this.eng.sfxQteKey();
     } else {
-      q.idx = 0;
+      // un errore non azzera la sequenza: basta premere il tasto giusto
+      q.wrongT = 0.25;
       this.eng.sfxQteWrong();
     }
   }
@@ -702,16 +713,18 @@ export class Game {
   private qteHit(k: KeyEv) {
     const q = this.qte!;
     if (q.pressed) return;
+    if (q.idx < q.seq.length) {
+      // SPAZIO prima di finire la sequenza non brucia il tentativo
+      q.wrongT = 0.25;
+      this.eng.sfxQteWrong();
+      return;
+    }
     const ctxAtKey = this.eng.ctx.currentTime - (performance.now() - k.time) / 1000;
     const heard = ctxAtKey - this.eng.latency;
     const delta = heard - q.target;
-    if (delta < -GOOD_WIN * 2.5) return; // troppo presto: ignoriamo (non penalizziamo spam lontano)
+    if (delta < -GOOD_WIN * 2.5) return; // troppo presto: ignoriamo
     q.pressed = true;
-    let res: QteState['result'] = 'MISS';
-    if (q.idx >= q.seq.length) {
-      if (Math.abs(delta) <= PERFECT_WIN) res = 'PERFECT';
-      else if (Math.abs(delta) <= GOOD_WIN) res = 'GOOD';
-    }
+    const res: QteState['result'] = Math.abs(delta) <= PERFECT_WIN ? 'PERFECT' : Math.abs(delta) <= GOOD_WIN ? 'GOOD' : 'OK';
     this.qteResolve(res, delta);
   }
 
@@ -729,11 +742,12 @@ export class Game {
     else this.eng.sfxQteKey();
     if (q.kind === 'fill') {
       if (res !== 'MISS') {
-        this.tr.fillMult = res === 'PERFECT' ? 2.2 : 1.4;
+        this.tr.fillMult = res === 'PERFECT' ? 2.2 : res === 'GOOD' ? 1.5 : 1.15;
         this.tr.fillBar = q.targetBar;
-        this.addHype(res === 'PERFECT' ? 6 : 3);
-        this.banner(res === 'PERFECT' ? 'FILL PERFETTO!' : 'FILL!', res === 'GOOD' ? `un po' ${late}` : undefined, res === 'PERFECT' ? '#a6ff3d' : '#3df0ff', 1.5);
-      } else this.banner('FILL MANCATO', undefined, '#ff3b3b', 1.2);
+        this.addHype(res === 'PERFECT' ? 6 : res === 'GOOD' ? 3 : 1);
+        if (res === 'OK') this.banner('FILL FUORI TEMPO', `SPAZIO ${late}: colpisci sul primo beat`, '#ffe23d', 1.6);
+        else this.banner(res === 'PERFECT' ? 'FILL PERFETTO!' : 'FILL!', res === 'GOOD' ? `un po' ${late}` : undefined, res === 'PERFECT' ? '#a6ff3d' : '#3df0ff', 1.5);
+      } else this.banner('FILL MANCATO', 'digita la sequenza alla console', '#ff3b3b', 1.4);
     } else {
       this.doDrop(res);
     }
@@ -745,7 +759,7 @@ export class Game {
     r.hypeMax += 5;
     r.drops++;
     this.dropArmed = false;
-    const power = res === 'PERFECT' ? 1 : res === 'GOOD' ? 0.65 : 0.25;
+    const power = res === 'PERFECT' ? 1 : res === 'GOOD' ? 0.7 : res === 'OK' ? 0.45 : 0.25;
     for (const e of this.enemies) {
       const pct = e.def.boss ? 0.08 : 0.25;
       this.damage(e, (120 * power + e.maxHp * pct * power) * (res === 'MISS' ? 0.3 : 1), null);
@@ -754,7 +768,7 @@ export class Game {
       e.kx += (e.x / d) * 6 * power;
       e.kz += (e.z / d) * 6 * power;
     }
-    if (res !== 'MISS') {
+    if (res === 'PERFECT' || res === 'GOOD') {
       r.frenzyUntil = this.bar + 2;
       r.frenzyMult = res === 'PERFECT' ? 2 : 1.5;
     }
@@ -766,12 +780,15 @@ export class Game {
     }
     this.world.burst(0, 1, 0, '#ffffff', 80, 10, 3, 1, 4);
     this.world.burst(0, 1, 0, '#ff2e88', 60, 8, 3, 1, 4);
-    this.banner(res === 'MISS' ? 'DROP MOSCIO...' : res === 'PERFECT' ? 'DROP PERFETTO!!' : 'DROP!', res === 'MISS' ? 'sequenza o tempo sbagliati' : `x${r.frenzyMult} DANNI PER 2 BATTUTE`, res === 'MISS' ? '#ff8a1f' : '#ffe23d', 2.5, true);
+    if (res === 'MISS') this.banner('DROP MOSCIO...', 'la sequenza non era completa', '#ff8a1f', 2.5, true);
+    else if (res === 'OK') this.banner('DROP FUORI TEMPO', 'sequenza giusta, SPAZIO fuori tempo', '#ffe23d', 2.5, true);
+    else this.banner(res === 'PERFECT' ? 'DROP PERFETTO!!' : 'DROP!', `x${r.frenzyMult} DANNI PER 2 BATTUTE`, '#ffe23d', 2.5, true);
   }
 
   private startFillQte() {
-    const t = this.tr.barStart(this.bar + 1);
-    this.qte = { kind: 'fill', stage: 'input', seq: this.makeSeq(4), idx: 0, target: t, targetBar: this.bar + 1, start: this.now, result: '', resultT: 0, pressed: false };
+    // due battute per leggere e digitare 3 tasti
+    const t = this.tr.barStart(this.bar + 2);
+    this.qte = { kind: 'fill', stage: 'input', seq: this.makeSeq(3), idx: 0, target: t, targetBar: this.bar + 2, start: this.now, result: '', resultT: 0, pressed: false, wrongT: 0 };
     if (!this.docked) this.banner('DRUM FILL! TORNA ALLA CONSOLE', 'WASD per la sequenza, SPAZIO sul primo beat', '#ffe23d', 2);
   }
 
@@ -779,7 +796,8 @@ export class Game {
     const q = this.qte;
     if (!q) return;
     if (q.stage === 'input') {
-      if (this.now > q.target + GOOD_WIN) this.qteResolve('MISS');
+      q.wrongT = Math.max(0, q.wrongT - dt);
+      if (this.now > q.target + GOOD_WIN) this.qteResolve(q.idx >= q.seq.length ? 'OK' : 'MISS');
     } else if (q.stage === 'result') {
       q.resultT += dt;
       if (q.resultT > 1.2) this.qte = null;
@@ -794,6 +812,10 @@ export class Game {
 
   // ================================================================ eventi musicali
   private handleStep(ev: StepEvent) {
+    if (ev.section !== this.section) {
+      this.section = ev.section;
+      this.sectionFlash = 1;
+    }
     this.bar = ev.bar;
     this.sib = ev.sib;
     this.stepDur = ev.stepDur;
@@ -822,7 +844,7 @@ export class Game {
     for (const pk of ev.lfoPeaks) this.timed.push({ time: pk, fn: () => this.lfoHit() });
     if (ev.arp) this.fireBolt(ev.arp.note);
     if (ev.buildBar === 0 && ev.sib === 0) {
-      this.qte = { kind: 'drop', stage: 'input', seq: this.makeSeq(6), idx: 0, target: ev.time + ev.stepDur * 32, targetBar: ev.bar + 2, start: this.now, result: '', resultT: 0, pressed: false };
+      this.qte = { kind: 'drop', stage: 'input', seq: this.makeSeq(4), idx: 0, target: ev.time + ev.stepDur * 32, targetBar: ev.bar + 2, start: this.now, result: '', resultT: 0, pressed: false, wrongT: 0 };
       this.banner('BUILD-UP!', 'digita la sequenza, poi SPAZIO sul DROP', '#ffe23d', 2);
     }
     if (ev.dropDownbeat) {
@@ -836,7 +858,7 @@ export class Game {
     // danni alla console da chi la sta attaccando
     if (this.phase === 'playing') {
       let dmg = 0;
-      for (const e of this.enemies) if (e.attacking && e.stunT <= 0 && e.def.target === 'console') dmg += e.def.dmg;
+      for (const e of this.enemies) if (e.attacking && e.stunT <= 0 && e.def.target === 'console' && !e.def.boss) dmg += e.def.dmg;
       if (dmg > 0) {
         this.run.consoleHp -= dmg;
         this.eng.sfxConsoleHit();
@@ -866,6 +888,23 @@ export class Game {
 
   private onBar(ev: StepEvent) {
     const bar = ev.bar;
+    // urlo di feedback dei boss arrivati vicino alla console
+    if (this.phase === 'playing') {
+      for (const e of this.enemies) {
+        if (!e.def.boss || !e.attacking || e.stunT > 0) continue;
+        this.run.consoleHp -= e.def.dmg;
+        const ring = this.world.ring(e.x, e.z, '#ff2e4d');
+        this.rings.push({ x: e.x, z: e.z, r: 0.5, speed: 9, range: Math.hypot(e.x, e.z) + 1, thick: 0.9, dmg: 0, knock: 0, slow: 0, hit: new Set(), mesh: ring, big: true });
+        this.world.shake(0.35);
+        this.eng.sfxConsoleHit();
+        this.texts.push({ x: rand(-1, 1), y: 2.4, z: 0.3, text: `-${e.def.dmg}`, color: '#ff3b3b', t: 0, dur: 1.1 });
+        if (this.run.consoleHp <= 0) {
+          this.run.consoleHp = 0;
+          this.gameOver();
+          return;
+        }
+      }
+    }
     // ondata
     if (this.waveActive && this.waveDefCur) {
       const rel = bar - this.waveStartBar;
@@ -894,7 +933,7 @@ export class Game {
         const opts = (['sine', 'square', 'saw', 'tri'] as Wave[]).filter((w) => w !== e.weak);
         e.nextWeak = pick(opts);
       }
-      if (age > 0 && age % 2 === 0 && this.phase === 'playing') {
+      if (age > 0 && age % 4 === 2 && this.phase === 'playing') {
         const kind: EnemyKind = e.def.kind === 'larsen' ? 'glitch' : 'hum';
         for (let i = 0; i < 2; i++) this.spawnEnemy(kind, e.x + rand(-1.5, 1.5), e.z + rand(-0.5, 1.5));
       }
@@ -949,7 +988,7 @@ export class Game {
     if (kind === 'feedback' || kind === 'larsen') frame = A.bosses[kind].sine.frames[0];
     else frame = A.enemies[kind].right.frames[0];
     const sprite = new WSprite(this.world, frame, Math.max(0.9, def.radius * 2.2));
-    const e = new Enemy(def, clamp(x, -ARENA.halfW + 0.6, ARENA.halfW - 0.6), clamp(z, -ARENA.halfH + 0.6, ARENA.halfH - 0.6), hpScale(this.run.wave), sprite, this.bar);
+    const e = new Enemy(def, clamp(x, -ARENA.halfW + 0.6, ARENA.halfW - 0.6), clamp(z, -ARENA.halfH + 0.6, ARENA.halfH - 0.6), def.boss ? bossHpScale(this.run.wave) : hpScale(this.run.wave), sprite, this.bar);
     sprite.setPos(e.x, e.z);
     this.enemies.push(e);
     this.world.burst(e.x, 0.3, e.z, def.weak === 'cycle' ? '#ffffff' : WAVE_COLOR[def.weak], def.boss ? 40 : 10, 3, 2, 0.5, 3);
@@ -1132,7 +1171,9 @@ export class Game {
           const d = Math.hypot(e.x - r.x, e.z - r.z);
           if (Math.abs(d - r.r) < r.thick * 0.5 + e.def.radius) {
             r.hit.add(e);
-            this.damage(e, r.dmg * this.armor(null, e), null);
+            // l'onda perde energia mentre si allarga
+            const falloff = 1 - 0.55 * clamp(r.r / r.range, 0, 1);
+            this.damage(e, r.dmg * falloff * this.armor(null, e), null);
             if (r.knock > 0 && !e.def.boss) {
               e.kx += ((e.x - r.x) / (d || 1)) * r.knock * 7;
               e.kz += ((e.z - r.z) / (d || 1)) * r.knock * 7;
@@ -1376,7 +1417,13 @@ export class Game {
       if (e.stunT > 0) speed = 0;
       // contatto
       e.attacking = false;
-      if (e.def.target === 'console' || this.isKO) {
+      if (e.def.boss) {
+        // i boss si fermano sul bordo dell'aura e urlano una volta per battuta
+        if (Math.hypot(e.x, e.z - 0.1) < BOSS_RANGE) {
+          e.attacking = true;
+          speed = 0;
+        }
+      } else if (e.def.target === 'console' || this.isKO) {
         const r = e.def.radius + 0.25;
         if (e.x > CONSOLE_BOX.x0 - r && e.x < CONSOLE_BOX.x1 + r && e.z > CONSOLE_BOX.z0 - r && e.z < CONSOLE_BOX.z1 + r) {
           e.attacking = true;
@@ -1596,6 +1643,9 @@ export class Game {
     this.handleKeys(keys);
     if (this.paused) return;
     this.now = this.eng.now - this.eng.latency;
+    // l'arrangiamento segue la partita: break nel backstage, tema del boss, strati in base all'intensita
+    this.tr.mode = this.phase === 'intermission' || this.phase === 'victory' ? 'calm' : this.enemies.some((e) => e.def.boss) ? 'boss' : 'fight';
+    this.tr.intensity = clamp(this.enemies.length / 40, 0, 1);
     const evs: StepEvent[] = [];
     this.tr.drain(this.now, evs);
     for (const ev of evs) this.handleStep(ev);
@@ -1646,6 +1696,7 @@ export class Game {
     this.texts = this.texts.filter((t) => t.t < t.dur);
     this.beatFlash = Math.max(0, this.beatFlash - dt * 4);
     this.applyFlash = Math.max(0, this.applyFlash - dt * 3);
+    this.sectionFlash = Math.max(0, this.sectionFlash - dt * 1.5);
     this.punchVis = Math.max(0, this.punchVis - dt * 5);
     this.flashScreen = Math.max(0, this.flashScreen - dt * 1.5);
     // aura

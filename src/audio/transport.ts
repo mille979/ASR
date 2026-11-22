@@ -2,6 +2,7 @@ import { Chord, DrumInst, GATE_STEPS, GENRES, LFO_STEPS, LOOP_BY_ID } from '../c
 import { EnvSegment, Patch, clonePatch, currentLoopId, makeSegment, patchEquals, segBreakpoints, segLevel, stepDurFor } from '../core/patch';
 import { mtof } from '../core/util';
 import { AudioEngine } from './audio';
+import { Mode, PHRASE, SECTIONS, Section, SectionId, chordFor, chordTones, leadFor, riffOffset, sectionFor, LeadNote } from './arranger';
 
 export interface DrumHitEv {
   inst: DrumInst;
@@ -27,6 +28,7 @@ export interface StepEvent {
   buildBar: number; // -1, 0, 1
   dropDownbeat: boolean;
   fillBar: boolean;
+  section: SectionId;
 }
 
 const LOOKAHEAD = 0.12;
@@ -64,6 +66,12 @@ export class Transport {
   fillBar = -100;
   fillMult = 1;
   muteDrums = false;
+  /** impostati dal gioco: modo dell'arrangiamento e intensita (0..1) */
+  mode: Mode = 'fight';
+  intensity = 0;
+  sec: Section = SECTIONS.A;
+  private gateIdx = 0;
+  private leadNotes: LeadNote[] = [];
   private timer = 0;
   private pendingHold = true;
   /** inizio della battuta corrente per ogni battuta schedulata */
@@ -89,6 +97,7 @@ export class Transport {
     this.eng.voice.vca.gain.cancelScheduledValues(0);
     this.eng.voice.vca.gain.setValueAtTime(0, this.nextTime);
     this.eng.voice.apply(p, this.nextTime, this.stepDur);
+    this.eng.setDelayTempo(this.stepDur * 4, this.nextTime);
     this.pendingHold = true;
     this.timer = window.setInterval(() => this.tick(), 25);
     this.tick();
@@ -159,6 +168,7 @@ export class Transport {
         if (genreChange) {
           this.bpm = GENRES[this.scheduled.genre].bpm;
           this.stepDur = stepDurFor(this.bpm);
+          eng.setDelayTempo(this.stepDur * 4, t);
         }
         eng.voice.apply(this.scheduled, t, this.stepDur);
         const envChanged =
@@ -178,8 +188,17 @@ export class Transport {
         this.barTimes.delete(first);
       }
     }
-    const chord = genre.chords[((bar % 4) + 4) % 4];
-    if (sib === 0 || applied) eng.voice.setRoot(chord.root, t);
+    // --- arrangiamento: sezione e accordo della battuta
+    if (sib === 0) {
+      const prevId = this.sec.id;
+      this.sec = sectionFor(bar, this.mode);
+      this.gateIdx = 0;
+      eng.setCalm(this.mode === 'calm', t);
+      if (this.sec.id !== prevId) this.leadNotes = [];
+    }
+    const sec = this.sec;
+    const chord = chordFor(p.genre, sec, bar);
+    void genre;
 
     // --- drop / build-up
     let dropDownbeat = false;
@@ -215,14 +234,26 @@ export class Transport {
     }
     if (fillBar && sib === 0) eng.crash(t, 0.4);
     if (this.fillBar === bar - 1 && sib === 0) eng.crash(t, 0.55);
+    const inPhrase = ((bar % PHRASE) + PHRASE) % PHRASE;
+    const special = buildBar >= 0 || fillBar || dropDownbeat || this.fillBar === bar - 1;
+    // crash a inizio frase e riser prima delle sezioni che "aprono"
+    if (sib === 0 && inPhrase === 0 && bar > 0 && !special) eng.crash(t, 0.35);
+    if (sib === 0 && inPhrase === PHRASE - 1 && !special && this.mode === 'fight') {
+      const next = sectionFor(bar + 1, this.mode);
+      if (next.id === 'B' || next.id === 'C') eng.riser(t, this.stepDur * 16, 0.4);
+    }
     if (pattern) {
       const vel = 0.35 + 0.65 * p.drums.level;
       for (const inst of Object.keys(pattern) as DrumInst[]) {
         const ch = pattern[inst]![sib];
+        const hat = inst === 'hat' || inst === 'ohat';
+        // hi-hat umanizzati: accenti sugli ottavi, swing nelle sezioni che lo chiedono
+        const hv = hat ? (sib % 4 === 0 ? 1 : sib % 2 === 0 ? 0.78 : 0.58) * (0.9 + Math.random() * 0.2) : 1;
+        const tt = hat && sib % 2 === 1 && buildBar < 0 ? t + sec.swing * this.stepDur : t;
         if (ch === 'x' || ch === 'g') {
           const m = ch === 'g' ? 0.5 : 1;
-          eng.drum(inst, t, p.genre, chord.root, vel * (ch === 'g' ? 0.5 : 1) * (buildBar >= 0 ? 0.8 : 1));
-          hits.push({ inst, time: t, mult: m * (fillHit ? this.fillMult : 1) * (buildBar >= 0 ? 0.6 : 1), fill: fillHit });
+          eng.drum(inst, tt, p.genre, chord.root, vel * hv * (ch === 'g' ? 0.5 : 1) * (buildBar >= 0 ? 0.8 : 1));
+          hits.push({ inst, time: tt, mult: m * (fillHit ? this.fillMult : 1) * (buildBar >= 0 ? 0.6 : 1), fill: fillHit });
         } else if (ch === 'r') {
           for (let k = 0; k < 2; k++) {
             const tt = t + (k * this.stepDur) / 2;
@@ -230,6 +261,41 @@ export class Transport {
             hits.push({ inst, time: tt, mult: 0.7 * (fillHit ? this.fillMult : 1), fill: fillHit });
           }
         }
+      }
+    }
+
+    // --- ornamenti di batteria (solo suono, non lanciano anelli)
+    if (!special && !this.muteDrums && pattern) {
+      const dv = 0.35 + 0.5 * p.drums.level;
+      if (inPhrase === PHRASE - 1 && sib >= 12) {
+        // mini-fill a fine frase
+        if (sib === 12 || sib === 13) eng.drum('snare', t, p.genre, chord.root, dv * (sib === 12 ? 0.45 : 0.6));
+        if (sib === 14) eng.drum('tom', t, p.genre, chord.root, dv * 0.8);
+        if (sib === 15) {
+          eng.drum('tom', t, p.genre, chord.root, dv * 0.9);
+          eng.drum('snare', t + this.stepDur / 2, p.genre, chord.root, dv * 0.7);
+        }
+      } else if (bar % 4 === 3 && sib === 14 && !(pattern.kick && pattern.kick[14] === 'x')) {
+        eng.drum('kick', t, p.genre, chord.root, dv * 0.6);
+        eng.drum('ohat', t, p.genre, chord.root, dv * 0.5);
+      }
+      if (sec.shaker && buildBar < 0) {
+        const sv = sib % 4 === 2 ? 0.9 : 0.4;
+        eng.shaker(sib % 2 === 1 ? t + sec.swing * this.stepDur : t, sv * (0.85 + Math.random() * 0.3));
+      }
+    }
+
+    // --- strati: pad, stab, melodia
+    const dark = p.genre === 'dark';
+    if (sec.pad && sib === 0) eng.padChord(t, chordTones(chord), this.stepDur * 16, this.mode === 'calm' ? 1.2 : 1, dark);
+    const busy = this.intensity > 0.25 || sec.id === 'C' || sec.id === 'BOSS';
+    if (sec.stabs && busy && buildBar < 0 && sib % 4 === 2 && !(inPhrase === PHRASE - 1 && sib >= 12)) eng.stab(t, chordTones(chord).slice(0, 3), dark ? 0.8 : 1);
+    if (sec.lead && buildBar < 0) {
+      if (sib === 0) this.leadNotes = this.mode === 'fight' && this.intensity < 0.08 ? [] : leadFor(sec, chord, bar, this.mode === 'calm');
+      for (const n of this.leadNotes) {
+        if (n.step !== sib) continue;
+        const wave: OscillatorType = sec.id === 'BOSS' || dark ? 'sawtooth' : 'square';
+        eng.leadNote(t, n.midi, n.len * this.stepDur, wave, this.mode === 'calm' ? 0.7 : 1, sec.id === 'BOSS' ? -2 : 0);
       }
     }
 
@@ -246,6 +312,13 @@ export class Transport {
       const l0 = this.envLevel(t);
       this.segments.push(makeSegment(p, t, l0, this.stepDur));
     }
+    // giro di basso del drone: cambia nota sui gate (o sui beat in HOLD)
+    let note: number | null = null;
+    if (period > 0) {
+      if (gateOn) note = chord.root + riffOffset(sec, chord, this.gateIdx++);
+    } else if (sib % 4 === 0) note = chord.root + riffOffset(sec, chord, sib / 4);
+    if (note === null && (sib === 0 || applied)) note = chord.root;
+    if (note !== null) eng.voice.setRoot(note, t);
     // rampe lineari esatte per questo sedicesimo
     const t1 = t + this.stepDur;
     const seg = this.segmentAt(t)!;
@@ -300,6 +373,7 @@ export class Transport {
       buildBar,
       dropDownbeat,
       fillBar,
+      section: sec.id,
     });
     this.nextTime += this.stepDur;
   }

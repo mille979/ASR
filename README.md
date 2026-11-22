@@ -36,7 +36,7 @@ Aggiungendo `?debug` all'URL si attivano le scorciatoie di test: F2 = +200 vinil
 
 ```
 src/
-  audio/      motore audio (drone synth, batteria sintetizzata, sfx) e transport a tempo
+  audio/      motore audio, transport a tempo e arrangiatore (sezioni, accordi, melodie)
   core/       dati di bilanciamento (config.ts) e modello della patch del synth
   game/       logica di gioco, ondate, nemici, QTE, negozio
   gfx/        pixel art generata via codice: font bitmap, sprite, casse, console, ambiente
@@ -45,3 +45,15 @@ src/
 ```
 
 Tutti i numeri di bilanciamento sono in `src/core/config.ts`.
+
+## Playtest di bilanciamento automatici
+
+`tools/balance/` contiene un bot che gioca le 10 ondate in tempo accelerato (audio silenziato) con tre livelli di abilità e stampa, per ogni ondata, durata, HP minimo della console, "morti", vinili, precisione dei QTE e chi ha fatto danni.
+
+```bash
+npm i -D playwright && npx playwright install chromium   # una volta
+npm run dev                                                # in un altro terminale
+node tools/balance/run.cjs skilled,average,casual 4 prova
+```
+
+I risultati completi finiscono in `balance-prova.json`.

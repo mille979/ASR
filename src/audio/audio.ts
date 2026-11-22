@@ -21,6 +21,11 @@ export class AudioEngine {
   satCurve: Float32Array<ArrayBuffer>;
   hardCurve: Float32Array<ArrayBuffer>;
   voice: DroneVoice;
+  drumFilter: BiquadFilterNode;
+  layers: GainNode;
+  delaySend: GainNode;
+  delay: DelayNode;
+  private calm = false;
   private lastSfx: Record<string, number> = {};
 
   constructor() {
@@ -46,7 +51,31 @@ export class AudioEngine {
     this.sfx.connect(this.comp);
     this.drumBus = ctx.createGain();
     this.drumBus.gain.value = 0.8;
-    this.drumBus.connect(this.music);
+    // filtro sul bus della batteria: si chiude nei break (solo suono, gli anelli restano)
+    this.drumFilter = ctx.createBiquadFilter();
+    this.drumFilter.type = 'lowpass';
+    this.drumFilter.frequency.value = 20000;
+    this.drumBus.connect(this.drumFilter).connect(this.music);
+    // strati dell'arrangiamento (pad, melodie, stab)
+    this.layers = ctx.createGain();
+    this.layers.gain.value = 0.9;
+    this.layers.connect(this.music);
+    // eco a tempo per melodie e stab
+    this.delaySend = ctx.createGain();
+    this.delaySend.gain.value = 1;
+    this.delay = ctx.createDelay(2);
+    this.delay.delayTime.value = 0.32;
+    const fb = ctx.createGain();
+    fb.gain.value = 0.38;
+    const dlp = ctx.createBiquadFilter();
+    dlp.type = 'lowpass';
+    dlp.frequency.value = 2600;
+    this.delaySend.connect(this.delay);
+    this.delay.connect(dlp);
+    dlp.connect(fb).connect(this.delay);
+    const dOut = ctx.createGain();
+    dOut.gain.value = 0.55;
+    dlp.connect(dOut).connect(this.music);
 
     this.reverb = ctx.createConvolver();
     this.reverb.buffer = this.makeImpulse(2.4, 2.8);
@@ -251,7 +280,7 @@ export class AudioEngine {
     g.connect(s).connect(this.reverbSend);
   }
 
-  riser(t: number, dur: number) {
+  riser(t: number, dur: number, level = 1) {
     const ctx = this.ctx;
     const n = this.noiseSource(t, dur);
     const bp = ctx.createBiquadFilter();
@@ -261,7 +290,7 @@ export class AudioEngine {
     bp.frequency.exponentialRampToValueAtTime(7000, t + dur);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.5, t + dur * 0.95);
+    g.gain.exponentialRampToValueAtTime(0.5 * level + 0.0001, t + dur * 0.95);
     g.gain.linearRampToValueAtTime(0.0001, t + dur);
     n.connect(bp).connect(g).connect(this.music);
     const o = ctx.createOscillator();
@@ -270,7 +299,7 @@ export class AudioEngine {
     o.frequency.exponentialRampToValueAtTime(880, t + dur);
     const og = ctx.createGain();
     og.gain.setValueAtTime(0.0001, t);
-    og.gain.exponentialRampToValueAtTime(0.09, t + dur * 0.95);
+    og.gain.exponentialRampToValueAtTime(0.09 * level + 0.0001, t + dur * 0.95);
     og.gain.linearRampToValueAtTime(0.0001, t + dur);
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
@@ -328,6 +357,133 @@ export class AudioEngine {
     g.connect(s).connect(this.reverbSend);
     o.start(t);
     o.stop(t + dur + 0.05);
+  }
+
+  // ------------------------------------------------------------ strati dell'arrangiamento
+  /** eco sincronizzata: 3/16 di battuta (croma puntata) */
+  setDelayTempo(beatSec: number, t: number) {
+    this.delay.delayTime.setTargetAtTime(beatSec * 0.75, t, 0.05);
+  }
+
+  /** break: la batteria si chiude dietro un filtro (solo suono) */
+  setCalm(calm: boolean, t: number) {
+    if (calm === this.calm) return;
+    this.calm = calm;
+    this.drumFilter.frequency.setTargetAtTime(calm ? 650 : 20000, t, calm ? 0.4 : 0.15);
+  }
+
+  /** pad di accordi morbido con saw detunate */
+  padChord(t: number, midis: number[], dur: number, level: number, dark: boolean) {
+    const ctx = this.ctx;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 0.8;
+    lp.frequency.setValueAtTime(dark ? 700 : 1100, t);
+    lp.frequency.linearRampToValueAtTime(dark ? 1300 : 2200, t + dur * 0.6);
+    lp.frequency.linearRampToValueAtTime(dark ? 800 : 1200, t + dur);
+    const g = ctx.createGain();
+    const peak = 0.032 * level;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(peak, t + Math.min(0.5, dur * 0.3));
+    g.gain.setValueAtTime(peak, t + dur * 0.8);
+    g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.25);
+    lp.connect(g).connect(this.layers);
+    const send = ctx.createGain();
+    send.gain.value = 0.6;
+    g.connect(send).connect(this.reverbSend);
+    for (const m of midis) {
+      for (const det of [-9, 8]) {
+        const o = ctx.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.value = mtof(m);
+        o.detune.value = det;
+        o.connect(lp);
+        o.start(t);
+        o.stop(t + dur + 0.3);
+      }
+    }
+  }
+
+  /** nota di melodia con eco */
+  leadNote(t: number, midi: number, dur: number, wave: OscillatorType, level: number, bend = 0) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator();
+    o.type = wave;
+    o.frequency.setValueAtTime(mtof(midi + bend), t);
+    if (bend) o.frequency.exponentialRampToValueAtTime(mtof(midi), t + Math.min(0.08, dur * 0.5));
+    // vibrato leggero sulle note lunghe
+    if (dur > 0.25) {
+      const v = ctx.createOscillator();
+      v.frequency.value = 5.5;
+      const vg = ctx.createGain();
+      vg.gain.setValueAtTime(0, t);
+      vg.gain.linearRampToValueAtTime(mtof(midi) * 0.012, t + dur);
+      v.connect(vg).connect(o.frequency);
+      v.start(t);
+      v.stop(t + dur + 0.05);
+    }
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(wave === 'sawtooth' ? 2600 : 3800, t);
+    lp.frequency.exponentialRampToValueAtTime(wave === 'sawtooth' ? 900 : 1600, t + dur);
+    const g = ctx.createGain();
+    const pk = 0.075 * level;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(pk, t + 0.006);
+    g.gain.setValueAtTime(pk * 0.8, t + dur * 0.7);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(lp).connect(g).connect(this.layers);
+    const ds = ctx.createGain();
+    ds.gain.value = 0.45;
+    g.connect(ds).connect(this.delaySend);
+    const rs = ctx.createGain();
+    rs.gain.value = 0.25;
+    g.connect(rs).connect(this.reverbSend);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+
+  /** stab di accordo "supersaw" corto, sui controtempi */
+  stab(t: number, midis: number[], level: number) {
+    const ctx = this.ctx;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 4;
+    lp.frequency.setValueAtTime(4200, t);
+    lp.frequency.exponentialRampToValueAtTime(500, t + 0.14);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.03 * level, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+    lp.connect(g).connect(this.layers);
+    const ds = ctx.createGain();
+    ds.gain.value = 0.35;
+    g.connect(ds).connect(this.delaySend);
+    for (const m of midis)
+      for (const det of [-14, 0, 13]) {
+        const o = ctx.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.value = mtof(m);
+        o.detune.value = det;
+        o.connect(lp);
+        o.start(t);
+        o.stop(t + 0.2);
+      }
+  }
+
+  /** shaker: rumore filtrato cortissimo */
+  shaker(t: number, vel: number) {
+    const ctx = this.ctx;
+    const n = this.noiseSource(t, 0.05);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 6500;
+    bp.Q.value = 1.4;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.12 * vel + 0.0001, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
+    n.connect(bp).connect(g).connect(this.drumBus);
   }
 
   // ------------------------------------------------------------ effetti

@@ -46,7 +46,7 @@ export const WAVES: WaveDef[] = [
   {
     name: 'BOSS: FEEDBACK',
     intro: ['feedback'],
-    tip: 'FEEDBACK cambia debolezza ogni 4 battute. Prepara 4 preset (uno per forma d\'onda) e caricali con 1-0!',
+    tip: 'FEEDBACK cambia debolezza ogni 6 battute. Prepara 4 preset (uno per forma d\'onda) e caricali con 1-0!',
     groups: [g(0, 'feedback', 1, 'N', 1), g(1, 'hum', 6, 'S', 0.5), g(5, 'glitch', 4, 'any', 0.5), g(9, 'shred', 6, 'any', 0.5), g(13, 'hum', 8, 'all', 0.25), g(17, 'wobbler', 2, 'any', 1)],
   },
   {
@@ -76,7 +76,7 @@ export const WAVES: WaveDef[] = [
   {
     name: 'BOSS FINALE: LARSEN',
     intro: ['larsen'],
-    tip: 'LARSEN cambia debolezza ogni 2 battute ed evoca GLITCH. Console veloce + preset = vittoria.',
+    tip: 'LARSEN cambia debolezza ogni 4 battute ed evoca GLITCH. Console veloce + preset = vittoria.',
     groups: [g(0, 'larsen', 1, 'N', 1), g(2, 'hum', 10, 'all', 0.25), g(6, 'shred', 10, 'all', 0.25), g(10, 'wobbler', 5, 'all', 0.5), g(14, 'hum', 12, 'all', 0.25), g(18, 'shred', 10, 'all', 0.25), g(22, 'wobbler', 6, 'all', 0.5)],
   },
 ];
@@ -95,11 +95,23 @@ export function endlessWave(n: number): WaveDef {
   return { name: `ENDLESS ${n}`, intro: [], groups };
 }
 
-export function waveDef(n: number): WaveDef {
-  return n <= WAVES.length ? WAVES[n - 1] : endlessWave(n);
+/** Piu nemici nelle ondate avanzate (i boss restano uno) */
+export function countScale(n: number) {
+  return 1 + 0.06 * (n - 1);
 }
+
+export function waveDef(n: number): WaveDef {
+  const base = n <= WAVES.length ? WAVES[n - 1] : endlessWave(n);
+  const k = countScale(Math.min(n, 10));
+  return { ...base, groups: base.groups.map((gr) => (ENEMY_IS_BOSS[gr.kind] ? gr : { ...gr, count: Math.round(gr.count * k) })) };
+}
+const ENEMY_IS_BOSS: Record<EnemyKind, boolean> = { hum: false, glitch: false, shred: false, wobbler: false, mini: false, feedback: true, larsen: true };
 
 /** Scala dei punti vita in base al numero dell'ondata */
 export function hpScale(n: number) {
-  return 1 + 0.11 * (n - 1) + (n > 10 ? 0.08 * (n - 10) : 0);
+  return 1 + 0.19 * (n - 1) + (n > 10 ? 0.08 * (n - 10) : 0);
+}
+/** I boss crescono molto meno: la difficolta sta nel cambio di debolezza */
+export function bossHpScale(n: number) {
+  return 1 + 0.04 * (n - 1) + (n > 10 ? 0.06 * (n - 10) : 0);
 }

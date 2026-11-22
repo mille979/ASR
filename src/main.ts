@@ -1,6 +1,6 @@
 import { AudioEngine } from './audio/audio';
 import { clamp } from './core/util';
-import { Game } from './game/game';
+import { GOOD_WIN, Game, PERFECT_WIN } from './game/game';
 import { Input } from './input';
 import { Hud } from './ui/hud';
 import { SYNTH_H, SYNTH_W, SynthPanel } from './ui/synthPanel';
@@ -19,7 +19,7 @@ const synth = new SynthPanel(synthCanvas, game);
 
 const params = new URLSearchParams(location.search);
 game.debug = params.has('debug');
-(window as unknown as { __asr: unknown }).__asr = { game, world, eng, hud, synth };
+(window as unknown as { __asr: unknown }).__asr = { game, world, eng, hud, synth, windows: { perfect: PERFECT_WIN, good: GOOD_WIN, okWhenSeq: true } };
 
 // l'audio parte solo dopo un gesto dell'utente
 const unlock = () => {

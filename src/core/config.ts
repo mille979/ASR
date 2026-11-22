@@ -23,7 +23,7 @@ export const WAVE_TRAIT: Record<Wave, string> = {
 };
 /** Moltiplicatore danno contro un nemico debole a quella forma d'onda / non debole */
 export const WEAK_MULT = 2.0;
-export const OTHER_MULT = 0.5;
+export const OTHER_MULT = 0.4;
 
 // ---------------------------------------------------------------- generi
 export type GenreId = 'bass' | 'dark';
@@ -96,14 +96,14 @@ export interface RingStats {
   loud: number; // peso nel loudness del mix per colpo
 }
 export const RING: Record<DrumInst, RingStats> = {
-  kick: { dmg: 4, speed: 11, range: 8.5, thick: 0.5, knock: 0.35, color: '#ffd0f0', loud: 0.035 },
-  sub808: { dmg: 7, speed: 6.5, range: 12, thick: 1.1, knock: 0.6, color: '#b04dff', loud: 0.06 },
-  snare: { dmg: 3, speed: 13, range: 7.5, thick: 0.45, knock: 0.15, color: '#ffe23d', loud: 0.03 },
-  clap: { dmg: 2.5, speed: 13, range: 7, thick: 0.4, knock: 0.1, color: '#ffb03d', loud: 0.025 },
-  hat: { dmg: 0.7, speed: 15, range: 4.5, thick: 0.25, knock: 0, color: '#c8fcff', loud: 0.008 },
-  ohat: { dmg: 1.4, speed: 12, range: 5.5, thick: 0.3, knock: 0, color: '#9ef0ff', loud: 0.014 },
-  gsnare: { dmg: 5.5, speed: 10, range: 10, thick: 0.8, knock: 0.25, color: '#ff4d4d', loud: 0.05 },
-  tom: { dmg: 3, speed: 12, range: 7, thick: 0.4, knock: 0.15, color: '#ff9d5c', loud: 0.03 },
+  kick: { dmg: 3.2, speed: 11, range: 6.5, thick: 0.5, knock: 0.35, color: '#ffd0f0', loud: 0.035 },
+  sub808: { dmg: 5.6, speed: 6.5, range: 8.5, thick: 1.1, knock: 0.6, color: '#b04dff', loud: 0.06 },
+  snare: { dmg: 2.4, speed: 13, range: 5.5, thick: 0.45, knock: 0.15, color: '#ffe23d', loud: 0.03 },
+  clap: { dmg: 2, speed: 13, range: 5, thick: 0.4, knock: 0.1, color: '#ffb03d', loud: 0.025 },
+  hat: { dmg: 0.56, speed: 15, range: 3.6, thick: 0.25, knock: 0, color: '#c8fcff', loud: 0.008 },
+  ohat: { dmg: 1.1, speed: 12, range: 4.2, thick: 0.3, knock: 0, color: '#9ef0ff', loud: 0.014 },
+  gsnare: { dmg: 4.4, speed: 10, range: 7.5, thick: 0.8, knock: 0.25, color: '#ff4d4d', loud: 0.05 },
+  tom: { dmg: 2.4, speed: 12, range: 5.5, thick: 0.4, knock: 0.15, color: '#ff9d5c', loud: 0.03 },
 };
 export const DRUM_ROWS: DrumInst[] = ['kick', 'sub808', 'snare', 'clap', 'gsnare', 'tom', 'hat', 'ohat'];
 
@@ -252,7 +252,7 @@ export interface EnemyDef {
   speed: number;
   radius: number;
   target: 'console' | 'player';
-  dmg: number; // danno alla console per battito, o cuori al giocatore
+  dmg: number; // danno alla console per battito (boss: per battuta), o cuori al giocatore
   armor: number;
   vinyl: number;
   hype: number;
@@ -262,39 +262,39 @@ export interface EnemyDef {
 }
 export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   hum: {
-    kind: 'hum', name: 'HUM', weak: 'sine', hp: 26, speed: 1.15, radius: 0.42, target: 'console',
+    kind: 'hum', name: 'HUM', weak: 'sine', hp: 34, speed: 1.32, radius: 0.42, target: 'console',
     dmg: 3, armor: 0, vinyl: 1, hype: 1, boss: false,
     desc: 'Blob di ronzio. Debole a SINE. Punta alla console.',
   },
   glitch: {
-    kind: 'glitch', name: 'GLITCH', weak: 'square', hp: 22, speed: 1.9, radius: 0.4, target: 'player',
+    kind: 'glitch', name: 'GLITCH', weak: 'square', hp: 28, speed: 2.1, radius: 0.4, target: 'player',
     dmg: 1, armor: 0, vinyl: 1, hype: 1, boss: false,
     desc: 'Cubo glitchato che si teletrasporta sul beat. Debole a SQUARE. Insegue TE.',
   },
   shred: {
-    kind: 'shred', name: 'SHRED', weak: 'saw', hp: 20, speed: 2.5, radius: 0.36, target: 'console',
+    kind: 'shred', name: 'SHRED', weak: 'saw', hp: 27, speed: 2.85, radius: 0.36, target: 'console',
     dmg: 2, armor: 0.4, vinyl: 1, hype: 1, boss: false,
     desc: 'Velocissimo e corazzato (-40% danni). Debole a SAW, che ignora l\'armatura.',
   },
   wobbler: {
-    kind: 'wobbler', name: 'WOBBLER', weak: 'tri', hp: 75, speed: 0.75, radius: 0.72, target: 'console',
+    kind: 'wobbler', name: 'WOBBLER', weak: 'tri', hp: 96, speed: 0.86, radius: 0.72, target: 'console',
     dmg: 6, armor: 0, vinyl: 3, hype: 2, boss: false,
     desc: 'Grosso e lento, si divide in due quando muore. Debole a TRI.',
   },
   mini: {
-    kind: 'mini', name: 'MINI WOB', weak: 'tri', hp: 16, speed: 1.4, radius: 0.34, target: 'console',
+    kind: 'mini', name: 'MINI WOB', weak: 'tri', hp: 20, speed: 1.55, radius: 0.34, target: 'console',
     dmg: 2, armor: 0, vinyl: 0, hype: 1, boss: false,
     desc: 'Frammento di Wobbler. Debole a TRI.',
   },
   feedback: {
-    kind: 'feedback', name: 'FEEDBACK', weak: 'cycle', hp: 900, speed: 0.45, radius: 1.35, target: 'console',
-    dmg: 15, armor: 0, vinyl: 30, hype: 15, boss: true, cycleBars: 4,
-    desc: 'BOSS: cambia debolezza ogni 4 battute. Usa i PRESET!',
+    kind: 'feedback', name: 'FEEDBACK', weak: 'cycle', hp: 660, speed: 0.38, radius: 1.35, target: 'console',
+    dmg: 4, armor: 0, vinyl: 30, hype: 15, boss: true, cycleBars: 6,
+    desc: 'BOSS: cambia debolezza ogni 6 battute (avviso 1 battuta prima). Usa i PRESET!',
   },
   larsen: {
-    kind: 'larsen', name: 'LARSEN', weak: 'cycle', hp: 1900, speed: 0.55, radius: 1.6, target: 'console',
-    dmg: 20, armor: 0, vinyl: 60, hype: 20, boss: true, cycleBars: 2,
-    desc: 'BOSS FINALE: cambia debolezza ogni 2 battute ed evoca Glitch.',
+    kind: 'larsen', name: 'LARSEN', weak: 'cycle', hp: 1100, speed: 0.4, radius: 1.6, target: 'console',
+    dmg: 4, armor: 0, vinyl: 60, hype: 20, boss: true, cycleBars: 4,
+    desc: 'BOSS FINALE: cambia debolezza ogni 4 battute ed evoca Glitch.',
   },
 };
 
@@ -320,7 +320,7 @@ export function speakerStats(level: number) {
   return {
     headroom: 1.0 + 0.12 * l,
     auraRadius: 1 + 0.04 * l,
-    ringRange: 1 + 0.06 * l,
+    ringRange: 1 + 0.045 * l,
     ringDmg: 1 + 0.07 * l,
   };
 }
@@ -384,7 +384,7 @@ export const SPEAKER_POS = [
 
 // ---------------------------------------------------------------- combattimento
 export const AURA_BASE_RADIUS = 3.4;
-export const AURA_DPS = 30;
+export const AURA_DPS = 26;
 export const PUNCH_DPS = 12; // danno punch al secondo equivalente (normalizzato sul gate)
 export const RESO_DPS = 26;
 export const ARP_DMG = 7;

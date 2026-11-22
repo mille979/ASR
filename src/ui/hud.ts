@@ -8,6 +8,7 @@ import { Ctx, circle, ditherRect, line, px, rect, ring, shade, strokeRect } from
 import { art, waveIcon } from '../gfx/sprites';
 import { Enemy, Game, KEY_LABEL } from '../game/game';
 import { Gui } from './gui';
+import { SECTIONS } from '../audio/arranger';
 import { TitleDeck } from './titleDeck';
 
 export class Hud {
@@ -205,6 +206,12 @@ export class Hud {
       const rel = g.bar - g.waveStartBar;
       drawText(ctx, rel < 0 ? `VIA TRA ${-rel}` : `BATTUTA ${rel + 1}`, cx + 64, 14, '#9aa0b4', FONT_SMALL, { align: 'right' });
     } else drawText(ctx, 'INVIO = VIA', cx + 64, 14, '#a6ff3d', FONT_SMALL, { align: 'right' });
+    // sezione dell'arrangiamento
+    if (!g.enemies.some((e) => e.def.boss) && g.phase !== 'gameover') {
+      const sec = SECTIONS[g.section];
+      const col = g.sectionFlash > 0 && Math.floor(g.now * 10) % 2 === 0 ? '#ffffff' : sec.color;
+      drawText(ctx, `♪ ${sec.name}`, cx, 27, col, FONT_SMALL, { align: 'center', shadow: '#000' });
+    }
     // destra: vinili + hype
     const rx = this.w - 99;
     this.box(ctx, rx, 3, 96, 22, '#ffe23d');
@@ -320,7 +327,7 @@ export class Hud {
 
   private banners(ctx: Ctx) {
     const g = this.game;
-    let y = g.enemies.some((e) => e.def.boss) ? 58 : 34;
+    let y = g.enemies.some((e) => e.def.boss) ? 58 : 36;
     for (const b of g.banners) {
       const a = Math.min(1, b.t * 6, (b.dur - b.t) * 3);
       if (a <= 0) continue;
@@ -368,16 +375,17 @@ export class Hud {
     this.box(ctx, cx - w / 2, y - 14, w, 40, q.kind === 'drop' ? '#ffe23d' : '#3df0ff');
     drawText(ctx, q.kind === 'drop' ? 'DROP!' : 'DRUM FILL', cx, y - 11, q.kind === 'drop' ? '#ffe23d' : '#3df0ff', FONT_SMALL, { align: 'center' });
     if (q.stage === 'result') {
-      const col = q.result === 'PERFECT' ? '#a6ff3d' : q.result === 'GOOD' ? '#3df0ff' : '#ff3b3b';
+      const col = q.result === 'PERFECT' ? '#a6ff3d' : q.result === 'GOOD' ? '#3df0ff' : q.result === 'OK' ? '#ffe23d' : '#ff3b3b';
       const sc = 1 + Math.max(0, 0.6 - q.resultT * 2);
       drawText(ctx, q.result, cx, y + 2, col, FONT_BIG, { align: 'center', scale: sc >= 1.3 ? 2 : 1, shadow: '#000' });
       return;
     }
     const n = q.seq.length;
     const sx = cx - ((n * 16 + 40) / 2);
+    const shakeX = q.wrongT > 0 ? Math.round(Math.sin(g.now * 80) * 2) : 0;
     for (let i = 0; i < n; i++) {
       const st = i < q.idx ? 'done' : i === q.idx ? 'next' : 'todo';
-      this.keycap(ctx, sx + i * 16, y, KEY_LABEL[q.seq[i]], st);
+      this.keycap(ctx, sx + i * 16 + (i === q.idx ? shakeX : 0), y, KEY_LABEL[q.seq[i]], st);
     }
     const ready = q.idx >= n;
     const spx = sx + n * 16 + 4;
