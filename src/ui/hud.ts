@@ -1,0 +1,706 @@
+// HUD in pixel art: stato partita, avvisi, QTE, negozio, schermate.
+import { CONSOLES, ENEMIES, EnemyKind, GATES, GENRES, LOOP_BY_ID, REPAIR_COST, REPAIR_HP, SPEAKERS, ShopItem, WAVE_COLOR, WAVE_NAME, Wave } from '../core/config';
+import { currentLoopId } from '../core/patch';
+import { clamp } from '../core/util';
+import { FONT_BIG, FONT_SMALL, drawText, textWidth, wrapText } from '../gfx/font';
+import { consoleFrames, speakerFrames } from '../gfx/gear';
+import { Ctx, circle, ditherRect, line, px, rect, ring, shade, strokeRect } from '../gfx/pixel';
+import { art, waveIcon } from '../gfx/sprites';
+import { Enemy, Game, KEY_LABEL } from '../game/game';
+import { Gui } from './gui';
+import { TitleDeck } from './titleDeck';
+
+export class Hud {
+  gui: Gui;
+  game: Game;
+  scale = 3;
+  w = 480;
+  h = 270;
+  private icons = new Map<string, HTMLCanvasElement>();
+  private gearIcons = new Map<string, HTMLCanvasElement>();
+  private deck = new TitleDeck();
+  private lastDt = 0.016;
+  onStart: () => void = () => {};
+
+  constructor(canvas: HTMLCanvasElement, game: Game) {
+    this.gui = new Gui(canvas);
+    this.gui.captureWheel = false;
+    this.game = game;
+    this.resize();
+  }
+
+  resize() {
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    this.scale = Math.max(2, Math.round(Math.min(W / 480, H / 270)));
+    this.w = Math.ceil(W / this.scale);
+    this.h = Math.ceil(H / this.scale);
+    this.gui.canvas.width = this.w;
+    this.gui.canvas.height = this.h;
+  }
+
+  private icon(w: Wave, color = WAVE_COLOR[w]) {
+    const k = w + color;
+    let c = this.icons.get(k);
+    if (!c) {
+      c = waveIcon(w, color);
+      this.icons.set(k, c);
+    }
+    return c;
+  }
+
+  /** mondo -> coordinate HUD */
+  private proj(x: number, y: number, z: number): [number, number, boolean] {
+    const [sx, sy, ok] = this.game.world.toScreen(x, y, z);
+    return [sx / this.scale, sy / this.scale, ok];
+  }
+
+  draw(dt: number) {
+    const g = this.game;
+    const gui = this.gui;
+    const ctx = gui.ctx;
+    gui.enabled = true;
+    this.lastDt = dt;
+    gui.begin(dt);
+    ctx.clearRect(0, 0, this.w, this.h);
+    if (g.phase === 'title') {
+      this.title(ctx);
+      gui.end();
+      return;
+    }
+    this.worldOverlays(ctx);
+    this.topBar(ctx);
+    this.upcoming(ctx);
+    if (!g.synthOpen) this.bottomBar(ctx);
+    this.bossBar(ctx);
+    this.banners(ctx);
+    this.qte(ctx);
+    this.introCard(ctx);
+    if (g.phase === 'intermission') this.intermission(ctx);
+    if (g.phase === 'gameover') this.gameOver(ctx);
+    if (g.phase === 'victory') this.victory(ctx);
+    if (g.paused) this.pause(ctx);
+    if (g.run.consoleHp < g.run.consoleMax * 0.3 && g.phase === 'playing') {
+      const a = 0.25 + 0.25 * g.beatFlash;
+      ctx.fillStyle = `rgba(255,30,60,${a})`;
+      ctx.fillRect(0, 0, this.w, 2);
+      ctx.fillRect(0, this.h - 2, this.w, 2);
+      ctx.fillRect(0, 0, 2, this.h);
+      ctx.fillRect(this.w - 2, 0, 2, this.h);
+    }
+    if (g.flashScreen > 0) {
+      ctx.fillStyle = `rgba(255,255,255,${Math.min(0.8, g.flashScreen)})`;
+      ctx.fillRect(0, 0, this.w, this.h);
+    }
+    gui.end();
+  }
+
+  // ------------------------------------------------------------ overlay sul mondo
+  private worldOverlays(ctx: Ctx) {
+    const g = this.game;
+    // barre vita nemici
+    for (const e of g.enemies) {
+      if (e.def.boss) continue;
+      const [x, y, ok] = this.proj(e.x, e.sprite.frameH + 0.15, e.z);
+      if (!ok) continue;
+      if (x < -10 || y < -10 || x > this.w + 10 || y > this.h + 10) {
+        this.edgeArrow(ctx, x, y, e);
+        continue;
+      }
+      if (e.hp < e.maxHp) {
+        const w = Math.max(8, Math.round(e.def.radius * 16));
+        rect(ctx, x - w / 2 - 1, y - 1, w + 2, 3, '#000');
+        rect(ctx, x - w / 2, y, Math.round(w * clamp(e.hp / e.maxHp, 0, 1)), 1, WAVE_COLOR[e.weak]);
+      }
+    }
+    // barra della console
+    if (g.run.consoleHp < g.run.consoleMax) {
+      const [x, y] = this.proj(0, 2.4, 0.55);
+      const w = 30;
+      rect(ctx, x - w / 2 - 1, y - 1, w + 2, 4, '#000');
+      const f = g.run.consoleHp / g.run.consoleMax;
+      rect(ctx, x - w / 2, y, Math.round(w * f), 2, f > 0.5 ? '#3df07a' : f > 0.25 ? '#ffe23d' : '#ff2e4d');
+    }
+    // indicatore "sei alla console"
+    if (g.docked && g.phase !== 'gameover') {
+      const [x, y] = this.proj(g.px, 1.9, g.pz);
+      const bob = Math.round(Math.sin(g.now * 6) * 1);
+      drawText(ctx, '♪', x, y - 6 + bob, '#3df0ff', FONT_BIG, { align: 'center', shadow: '#000' });
+    } else if (g.phase === 'playing' || g.phase === 'intermission') {
+      // freccia verso la console quando sei lontano
+      const [cx, cy] = this.proj(0, 0.3, -1);
+      if (cx < 0 || cy < 0 || cx > this.w || cy > this.h) this.arrowTo(ctx, cx, cy, '#3df0ff');
+    }
+    // testi fluttuanti
+    for (const t of g.texts) {
+      const [x, y] = this.proj(t.x, t.y + t.t * 0.8, t.z);
+      const a = 1 - t.t / t.dur;
+      if (a <= 0) continue;
+      drawText(ctx, t.text, x, y, t.color, FONT_SMALL, { align: 'center', shadow: '#000' });
+    }
+  }
+
+  private edgeArrow(ctx: Ctx, x: number, y: number, e: Enemy) {
+    const cx = clamp(x, 6, this.w - 6);
+    const cy = clamp(y, 6, this.h - 6);
+    const col = WAVE_COLOR[e.weak];
+    const a = Math.atan2(y - this.h / 2, x - this.w / 2);
+    for (let i = 0; i < 4; i++) {
+      const bx = cx - Math.cos(a) * i;
+      const by = cy - Math.sin(a) * i;
+      rect(ctx, bx - (3 - i) / 2, by - (3 - i) / 2, 4 - i, 4 - i, col);
+    }
+  }
+  private arrowTo(ctx: Ctx, x: number, y: number, col: string) {
+    const cx = clamp(x, 10, this.w - 10);
+    const cy = clamp(y, 18, this.h - 18);
+    const a = Math.atan2(y - cy, x - cx) || Math.atan2(y - this.h / 2, x - this.w / 2);
+    for (let i = 0; i < 6; i++) {
+      const bx = cx + Math.cos(a) * (3 - i);
+      const by = cy + Math.sin(a) * (3 - i);
+      rect(ctx, bx - i / 2, by - i / 2, i + 1, i + 1, col);
+    }
+    drawText(ctx, 'CONSOLE', cx, cy + 6, col, FONT_SMALL, { align: 'center', shadow: '#000' });
+  }
+
+  // ------------------------------------------------------------ barra superiore
+  private box(ctx: Ctx, x: number, y: number, w: number, h: number, border = '#ff2e88') {
+    ctx.fillStyle = 'rgba(7,6,11,0.86)';
+    ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    strokeRect(ctx, x, y, w, h, '#000');
+    rect(ctx, x + 1, y + h - 1, w - 2, 1, border);
+  }
+
+  private topBar(ctx: Ctx) {
+    const g = this.game;
+    const r = g.run;
+    // console + cuori
+    this.box(ctx, 3, 3, 96, 22);
+    drawText(ctx, 'CONSOLE', 6, 6, '#c9ccd8', FONT_SMALL);
+    const f = clamp(r.consoleHp / r.consoleMax, 0, 1);
+    rect(ctx, 36, 6, 60, 5, '#000');
+    rect(ctx, 37, 7, Math.round(58 * f), 3, f > 0.5 ? '#3df07a' : f > 0.25 ? '#ffe23d' : '#ff2e4d');
+    drawText(ctx, `${Math.ceil(r.consoleHp)}`, 95, 12, '#9aa0b4', FONT_SMALL, { align: 'right' });
+    const heart = art().heart;
+    for (let i = 0; i < r.playerMax; i++) {
+      if (i < r.playerHp) ctx.drawImage(heart, 5 + i * 9, 14);
+      else {
+        ctx.globalAlpha = 0.25;
+        ctx.drawImage(heart, 5 + i * 9, 14);
+        ctx.globalAlpha = 1;
+      }
+    }
+    if (g.isKO) drawText(ctx, 'K.O.', 60, 15, '#ff3b3b', FONT_SMALL);
+    // centro: ondata, battuta, genere
+    const cx = Math.round(this.w / 2);
+    this.box(ctx, cx - 70, 3, 140, 22, GENRES[g.live.genre].accent);
+    const wd = g.waveDefCur;
+    drawText(ctx, g.phase === 'intermission' ? `PAUSA TRA LE ONDATE` : `ONDATA ${r.wave}${wd ? ' · ' + wd.name : ''}`, cx, 6, '#ffffff', FONT_SMALL, { align: 'center' });
+    for (let i = 0; i < 4; i++) {
+      const on = Math.floor(g.sib / 4) === i;
+      rect(ctx, cx - 64 + i * 7, 14, 5, 5, on ? (i === 0 ? '#ff2e4d' : '#3df07a') : '#1d1c23');
+    }
+    drawText(ctx, GENRES[g.live.genre].name, cx - 30, 14, GENRES[g.live.genre].accent, FONT_SMALL);
+    if (g.waveActive) {
+      const rel = g.bar - g.waveStartBar;
+      drawText(ctx, rel < 0 ? `VIA TRA ${-rel}` : `BATTUTA ${rel + 1}`, cx + 64, 14, '#9aa0b4', FONT_SMALL, { align: 'right' });
+    } else drawText(ctx, 'INVIO = VIA', cx + 64, 14, '#a6ff3d', FONT_SMALL, { align: 'right' });
+    // destra: vinili + hype
+    const rx = this.w - 99;
+    this.box(ctx, rx, 3, 96, 22, '#ffe23d');
+    ctx.drawImage(art().vinyl[Math.abs(Math.floor(g.now * 6)) % 4], rx + 3, 5);
+    drawText(ctx, String(r.vinyl), rx + 16, 6, '#ffffff', FONT_BIG);
+    drawText(ctx, 'HYPE', rx + 4, 16, '#ffe23d', FONT_SMALL);
+    const hf = clamp(r.hype / r.hypeMax, 0, 1);
+    rect(ctx, rx + 22, 16, 70, 5, '#000');
+    const full = hf >= 1;
+    const blink = Math.floor(g.now * 8) % 2 === 0;
+    rect(ctx, rx + 23, 17, Math.round(68 * hf), 3, full ? (blink ? '#ffffff' : '#ffe23d') : '#ff8a1f');
+    let my = 28;
+    if (full) {
+      drawText(ctx, g.docked ? 'SPAZIO = DROP!' : 'DROP: VAI ALLA CONSOLE', this.w - 5, my, blink ? '#ffe23d' : '#ff2e88', FONT_SMALL, { align: 'right', shadow: '#000' });
+      my += 7;
+    }
+    // moltiplicatori attivi
+    if (g.bar < r.frenzyUntil) {
+      drawText(ctx, `FRENZY X${r.frenzyMult}`, this.w - 5, my, '#ff2e88', FONT_SMALL, { align: 'right', shadow: '#000' });
+      my += 7;
+    }
+    if (g.bar < r.tapeUntil) {
+      drawText(ctx, 'NASTRO D\'ORO X2', this.w - 5, my, '#ffe066', FONT_SMALL, { align: 'right', shadow: '#000' });
+    }
+  }
+
+  private upcoming(ctx: Ctx) {
+    const g = this.game;
+    const list = g.upcoming();
+    if (!list.length || g.phase !== 'playing') return;
+    const x = this.w - 70;
+    let y = 44;
+    drawText(ctx, 'IN ARRIVO', x + 33, y, '#ff8a1f', FONT_SMALL, { align: 'center', shadow: '#000' });
+    y += 7;
+    const A = art();
+    for (const u of list) {
+      const def = ENEMIES[u.kind];
+      this.box(ctx, x, y, 66, 18, def.weak === 'cycle' ? '#ffffff' : WAVE_COLOR[def.weak]);
+      const spr = def.boss ? A.bosses[u.kind as 'feedback' | 'larsen'].sine.frames[0] : A.enemies[u.kind as Exclude<EnemyKind, 'feedback' | 'larsen'>].right.frames[0];
+      const s = Math.min(1, 16 / spr.height);
+      ctx.drawImage(spr, x + 2, y + 1, Math.round(spr.width * s), Math.round(spr.height * s));
+      if (def.weak !== 'cycle') ctx.drawImage(this.icon(def.weak), x + 22, y + 3);
+      else drawText(ctx, '?', x + 25, y + 3, '#ffffff', FONT_SMALL);
+      drawText(ctx, `X${u.count}`, x + 36, y + 3, '#ffffff', FONT_SMALL);
+      drawText(ctx, `TRA ${u.inBars}`, x + 22, y + 11, u.inBars <= 1 ? '#ff2e4d' : '#9aa0b4', FONT_SMALL);
+      y += 20;
+    }
+  }
+
+  private bottomBar(ctx: Ctx) {
+    const g = this.game;
+    if (g.phase === 'gameover' || g.phase === 'victory') return;
+    const p = g.live;
+    // riepilogo patch
+    const bx = 3;
+    const by = this.h - 26;
+    this.box(ctx, bx, by, 112, 23, WAVE_COLOR[p.osc1.wave]);
+    ctx.drawImage(this.icon(p.osc1.wave), bx + 4, by + 4);
+    if (p.osc2.on && g.run.has('osc2')) ctx.drawImage(this.icon(p.osc2.wave), bx + 17, by + 4);
+    drawText(ctx, `GATE ${GATES[p.env.gate]}`, bx + 32, by + 4, '#ffe23d', FONT_SMALL);
+    drawText(ctx, LOOP_BY_ID[currentLoopId(p)].name, bx + 4, by + 13, '#9aa0b4', FONT_SMALL);
+    const lim = g.mix.gain < 0.999;
+    drawText(ctx, lim ? 'LIMIT' : 'MIX OK', bx + 108, by + 4, lim ? '#ff2e4d' : '#3df07a', FONT_SMALL, { align: 'right' });
+    if (g.pending) {
+      const blink = Math.floor(g.now * 6) % 2 === 0;
+      drawText(ctx, 'IN CODA', bx + 108, by + 13, blink ? '#ffb020' : '#7a4a08', FONT_SMALL, { align: 'right' });
+    }
+    // preset
+    const n = 10;
+    const pw = 14;
+    const total = n * (pw + 2);
+    const px0 = Math.round(this.w / 2 - total / 2);
+    const py0 = this.h - 18;
+    for (let i = 0; i < n; i++) {
+      const pr = g.presets[i];
+      const x = px0 + i * (pw + 2);
+      rect(ctx, x, py0, pw, 12, '#000');
+      rect(ctx, x + 1, py0 + 1, pw - 2, 10, pr ? shade(WAVE_COLOR[pr.osc1.wave], -0.55) : '#16151b');
+      if (pr) rect(ctx, x + 1, py0 + 1, pw - 2, 1, WAVE_COLOR[pr.osc1.wave]);
+      drawText(ctx, String((i + 1) % 10), x + pw / 2, py0 + 4, pr ? '#ffffff' : '#4a4856', FONT_SMALL, { align: 'center' });
+    }
+    // suggerimento
+    let hint = '';
+    if (g.isKO) hint = 'K.O. - RIPRENDI FIATO...';
+    else if (g.docked) hint = g.dropReady ? 'SPAZIO = DROP · TAB = SYNTH · 1-0 PRESET' : 'TAB = SYNTH · 1-0 CARICA · SHIFT+1-0 SALVA';
+    else hint = g.run.has('wireless') ? 'WASD MUOVI · 1-0 PRESET (WIRELESS)' : 'WASD MUOVI · TORNA ALLA CONSOLE PER PROGRAMMARE';
+    drawText(ctx, hint, this.w / 2, py0 - 8, g.docked ? '#3df0ff' : '#9aa0b4', FONT_SMALL, { align: 'center', shadow: '#000' });
+    drawText(ctx, 'ROTELLA = ZOOM', this.w - 4, this.h - 8, '#4a4856', FONT_SMALL, { align: 'right' });
+  }
+
+  private bossBar(ctx: Ctx) {
+    const g = this.game;
+    const boss = g.enemies.find((e) => e.def.boss);
+    if (!boss) return;
+    const w = 160;
+    const x = Math.round(this.w / 2 - w / 2);
+    const y = 30;
+    this.box(ctx, x - 2, y - 2, w + 4, 20, WAVE_COLOR[boss.weak]);
+    drawText(ctx, boss.def.name, x, y, '#ffffff', FONT_SMALL);
+    drawText(ctx, 'DEBOLE A', x + 70, y, '#9aa0b4', FONT_SMALL);
+    ctx.drawImage(this.icon(boss.weak), x + 104, y - 1);
+    drawText(ctx, WAVE_NAME[boss.weak], x + 118, y, WAVE_COLOR[boss.weak], FONT_SMALL);
+    rect(ctx, x, y + 8, w, 6, '#000');
+    rect(ctx, x + 1, y + 9, Math.round((w - 2) * clamp(boss.hp / boss.maxHp, 0, 1)), 4, WAVE_COLOR[boss.weak]);
+    const cyc = boss.def.cycleBars ?? 4;
+    const age = g.bar - boss.spawnBar;
+    const left = cyc - (((age % cyc) + cyc) % cyc);
+    if (left === 1) {
+      const blink = Math.floor(g.now * 8) % 2 === 0;
+      drawText(ctx, `PROSSIMA: ${WAVE_NAME[boss.nextWeak]}`, x + w / 2, y + 18, blink ? WAVE_COLOR[boss.nextWeak] : '#ffffff', FONT_SMALL, { align: 'center', shadow: '#000' });
+    }
+  }
+
+  private banners(ctx: Ctx) {
+    const g = this.game;
+    let y = g.enemies.some((e) => e.def.boss) ? 58 : 34;
+    for (const b of g.banners) {
+      const a = Math.min(1, b.t * 6, (b.dur - b.t) * 3);
+      if (a <= 0) continue;
+      const slide = Math.round((1 - Math.min(1, b.t * 5)) * -6);
+      if (b.big) {
+        const sc = 2;
+        const w = textWidth(b.text, FONT_BIG) * sc;
+        const fitScale = w > this.w - 20 ? 1 : sc;
+        drawText(ctx, b.text, this.w / 2, y + slide, b.color, FONT_BIG, { align: 'center', scale: fitScale, shadow: '#000' });
+        y += 7 * fitScale + 3;
+        if (b.sub) {
+          drawText(ctx, b.sub, this.w / 2, y + slide, '#ffffff', FONT_SMALL, { align: 'center', shadow: '#000' });
+          y += 8;
+        }
+        y += 4;
+      } else {
+        const lines = wrapText(b.text.toUpperCase(), Math.min(300, this.w - 40), FONT_SMALL);
+        const lw = Math.max(...lines.map((l) => textWidth(l, FONT_SMALL)), b.sub ? textWidth(b.sub.toUpperCase(), FONT_SMALL) : 0);
+        const h = lines.length * 7 + (b.sub ? 7 : 0) + 4;
+        this.box(ctx, Math.round(this.w / 2 - lw / 2 - 5), y + slide - 2, lw + 10, h, b.color);
+        lines.forEach((l, i) => drawText(ctx, l, this.w / 2, y + slide + i * 7, b.color, FONT_SMALL, { align: 'center' }));
+        if (b.sub) drawText(ctx, b.sub.toUpperCase(), this.w / 2, y + slide + lines.length * 7, '#c9ccd8', FONT_SMALL, { align: 'center' });
+        y += h + 3;
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ QTE
+  private keycap(ctx: Ctx, x: number, y: number, label: string, state: 'todo' | 'done' | 'next', w = 13) {
+    const base = state === 'done' ? '#1f5a2c' : state === 'next' ? '#5a4a10' : '#24222c';
+    const top = state === 'done' ? '#3df07a' : state === 'next' ? '#ffe23d' : '#4a4856';
+    rect(ctx, x, y + 2, w, 12, '#000');
+    rect(ctx, x, y, w, 12, base);
+    rect(ctx, x + 1, y + 1, w - 2, 1, top);
+    drawText(ctx, label, x + w / 2, y + 3, state === 'todo' ? '#c9ccd8' : '#ffffff', FONT_BIG, { align: 'center' });
+  }
+
+  private qte(ctx: Ctx) {
+    const g = this.game;
+    const q = g.qte;
+    if (!q) return;
+    const cx = Math.round(this.w / 2);
+    const y = this.h - (g.synthOpen ? this.h * 0.62 + 10 : 70);
+    const w = Math.max(120, q.seq.length * 16 + 60);
+    this.box(ctx, cx - w / 2, y - 14, w, 40, q.kind === 'drop' ? '#ffe23d' : '#3df0ff');
+    drawText(ctx, q.kind === 'drop' ? 'DROP!' : 'DRUM FILL', cx, y - 11, q.kind === 'drop' ? '#ffe23d' : '#3df0ff', FONT_SMALL, { align: 'center' });
+    if (q.stage === 'result') {
+      const col = q.result === 'PERFECT' ? '#a6ff3d' : q.result === 'GOOD' ? '#3df0ff' : '#ff3b3b';
+      const sc = 1 + Math.max(0, 0.6 - q.resultT * 2);
+      drawText(ctx, q.result, cx, y + 2, col, FONT_BIG, { align: 'center', scale: sc >= 1.3 ? 2 : 1, shadow: '#000' });
+      return;
+    }
+    const n = q.seq.length;
+    const sx = cx - ((n * 16 + 40) / 2);
+    for (let i = 0; i < n; i++) {
+      const st = i < q.idx ? 'done' : i === q.idx ? 'next' : 'todo';
+      this.keycap(ctx, sx + i * 16, y, KEY_LABEL[q.seq[i]], st);
+    }
+    const ready = q.idx >= n;
+    const spx = sx + n * 16 + 4;
+    this.keycap(ctx, spx, y, 'SPC', ready ? 'next' : 'todo', 34);
+    // anello di timing che si chiude sul downbeat
+    const total = Math.max(0.01, q.target - q.start);
+    const left = clamp((q.target - g.now) / total, 0, 1);
+    const rr = 8 + left * 30;
+    const rcx = spx + 17;
+    const rcy = y + 6;
+    ring(ctx, rcx, rcy, rr, ready ? '#ffe23d' : '#5a5866', 1);
+    if (left < 0.08) ring(ctx, rcx, rcy, 9, '#ffffff', 1);
+    if (!g.docked) {
+      const blink = Math.floor(g.now * 8) % 2 === 0;
+      drawText(ctx, 'TORNA ALLA CONSOLE!', cx, y + 17, blink ? '#ff2e4d' : '#ffffff', FONT_SMALL, { align: 'center' });
+    } else drawText(ctx, ready ? 'SPAZIO SUL PRIMO BEAT!' : 'DIGITA LA SEQUENZA (WASD)', cx, y + 17, '#c9ccd8', FONT_SMALL, { align: 'center' });
+  }
+
+  // ------------------------------------------------------------ scheda nuovo nemico
+  private introCard(ctx: Ctx) {
+    const g = this.game;
+    const c = g.introCard;
+    if (!c) return;
+    const def = ENEMIES[c.kind];
+    const slide = Math.round((1 - Math.min(1, c.t * 4)) * -140 + Math.max(0, c.t - 4.6) * -400);
+    const x = 6 + slide;
+    const y = Math.round(this.h / 2 - 40);
+    const col = def.weak === 'cycle' ? '#ffffff' : WAVE_COLOR[def.weak];
+    this.box(ctx, x, y, 132, 74, col);
+    drawText(ctx, def.boss ? 'BOSS!' : 'NUOVO NEMICO', x + 4, y + 3, col, FONT_SMALL);
+    const A = art();
+    const spr = def.boss ? A.bosses[c.kind as 'feedback' | 'larsen'].sine.frames[Math.abs(Math.floor(g.now * 4)) % 2] : A.enemies[c.kind as Exclude<EnemyKind, 'feedback' | 'larsen'>].right.frames[Math.abs(Math.floor(g.now * 6)) % 4];
+    const s = def.boss ? 1 : 2;
+    ctx.drawImage(spr, x + 6, y + 12, spr.width * s, spr.height * s);
+    drawText(ctx, def.name, x + 48, y + 13, '#ffffff', FONT_BIG);
+    if (def.weak !== 'cycle') {
+      drawText(ctx, 'DEBOLE A', x + 48, y + 24, '#9aa0b4', FONT_SMALL);
+      ctx.drawImage(this.icon(def.weak), x + 82, y + 23);
+      drawText(ctx, WAVE_NAME[def.weak], x + 96, y + 24, col, FONT_SMALL);
+    } else drawText(ctx, 'DEBOLEZZA CHE CAMBIA', x + 48, y + 24, '#ffffff', FONT_SMALL);
+    drawText(ctx, def.target === 'player' ? 'INSEGUE TE' : 'PUNTA ALLA CONSOLE', x + 48, y + 31, def.target === 'player' ? '#ff2e4d' : '#ff8a1f', FONT_SMALL);
+    const lines = wrapText(def.desc.toUpperCase(), 124, FONT_SMALL);
+    lines.slice(0, 4).forEach((l, i) => drawText(ctx, l, x + 4, y + 46 + i * 7, '#c9ccd8', FONT_SMALL));
+  }
+
+  // ------------------------------------------------------------ negozio
+  private gearIcon(kind: 'speaker' | 'console', level: number) {
+    const k = kind + level;
+    let c = this.gearIcons.get(k);
+    if (!c) {
+      c = kind === 'speaker' ? speakerFrames(level)[0] : consoleFrames(level)[0];
+      this.gearIcons.set(k, c);
+    }
+    return c;
+  }
+
+  private drawItemIcon(ctx: Ctx, id: string, x: number, y: number) {
+    const W = WAVE_COLOR;
+    switch (id) {
+      case 'osc2':
+        ctx.drawImage(this.icon('square'), x, y);
+        ctx.drawImage(this.icon('saw'), x, y + 8);
+        break;
+      case 'lfo':
+        ctx.drawImage(waveIcon('sine', '#a24dff', 13, 9), x - 1, y + 3);
+        break;
+      case 'arp':
+        for (let i = 0; i < 5; i++) rect(ctx, x + i * 3, y + 12 - ((i * 3) % 9), 2, 2, W.saw);
+        break;
+      case 'reso':
+        for (let i = 0; i < 12; i++) px(ctx, x + i, y + 10 - (i === 8 ? 8 : i === 7 || i === 9 ? 4 : 1), '#ff2e88');
+        break;
+      case 'gate16':
+        for (let i = 0; i < 6; i++) rect(ctx, x + i * 2, y + (i % 2 ? 4 : 10), 1, 4, '#ff2e88');
+        break;
+      case 'wireless':
+        rect(ctx, x + 2, y + 6, 8, 8, '#3a3844');
+        for (let i = 0; i < 3; i++) rect(ctx, x + 3 + i * 2, y + 8, 1, 3, '#ff2e88');
+        line(ctx, x + 9, y + 6, x + 12, y + 1, '#c9ccd8');
+        ring(ctx, x + 12, y + 1, 3, '#3df0ff', 1);
+        break;
+      case 'magnet':
+        rect(ctx, x + 1, y + 2, 3, 9, '#ff2e4d');
+        rect(ctx, x + 8, y + 2, 3, 9, '#ff2e4d');
+        rect(ctx, x + 1, y + 10, 10, 3, '#ff2e4d');
+        rect(ctx, x + 1, y + 2, 3, 2, '#c9ccd8');
+        rect(ctx, x + 8, y + 2, 3, 2, '#c9ccd8');
+        break;
+      case 'shoes':
+        rect(ctx, x, y + 7, 12, 4, '#101015');
+        rect(ctx, x, y + 11, 13, 2, '#ececf4');
+        rect(ctx, x + 8, y + 7, 4, 2, '#ececf4');
+        break;
+      case 'heart':
+        ctx.drawImage(art().heart, x + 2, y + 4);
+        break;
+      case 'power':
+        rect(ctx, x + 3, y + 1, 6, 10, '#5a3a20');
+        circle(ctx, x + 6, y + 5, 2.5, '#ff8a1f');
+        rect(ctx, x + 2, y + 11, 8, 3, '#3a3844');
+        break;
+      case 'drumbus':
+        circle(ctx, x + 6, y + 7, 6, '#c9ccd8');
+        circle(ctx, x + 6, y + 7, 4.5, '#ececf4');
+        rect(ctx, x, y + 7, 13, 1, '#ff2e4d');
+        break;
+      case 'headroom':
+        for (let i = 0; i < 5; i++) rect(ctx, x + i * 3, y + 12 - i * 2, 2, i * 2 + 2, i > 3 ? '#ff2e4d' : '#3df07a');
+        break;
+      default:
+        if (id.startsWith('loop_')) {
+          rect(ctx, x + 1, y + 4, 11, 8, '#c9ccd8');
+          rect(ctx, x + 1, y + 4, 11, 2, '#ececf4');
+          rect(ctx, x + 2, y + 6, 9, 5, '#7a2a44');
+          line(ctx, x - 1, y, x + 4, y + 4, '#9a6a3a');
+          line(ctx, x + 13, y, x + 9, y + 4, '#9a6a3a');
+        }
+    }
+  }
+
+  private card(ctx: Ctx, id: string, x: number, y: number, w: number, h: number, name: string, desc: string, cost: number, enabled: boolean, accent: string, icon: (ctx: Ctx, x: number, y: number) => void): boolean {
+    const g = this.game;
+    const afford = g.run.vinyl >= cost;
+    const a = this.gui.area(id, x, y, w, h, '');
+    rect(ctx, x, y, w, h, '#0d0c12');
+    strokeRect(ctx, x, y, w, h, a.hover && enabled ? accent : '#2e2c36');
+    rect(ctx, x + 1, y + 1, w - 2, 1, enabled ? accent : '#2e2c36');
+    icon(ctx, x + 4, y + 5);
+    const lines = wrapText(name.toUpperCase(), w - 30, FONT_SMALL);
+    lines.slice(0, 2).forEach((l, i) => drawText(ctx, l, x + 26, y + 5 + i * 7, enabled ? '#ffffff' : '#5a5866', FONT_SMALL));
+    const dl = wrapText(desc.toUpperCase(), w - 8, FONT_SMALL);
+    dl.slice(0, 3).forEach((l, i) => drawText(ctx, l, x + 4, y + 22 + i * 7, enabled ? '#9aa0b4' : '#4a4856', FONT_SMALL));
+    // prezzo
+    if (enabled) {
+      const pw = 34;
+      const bx = x + w - pw - 3;
+      const by = y + h - 12;
+      rect(ctx, bx, by, pw, 9, afford ? (a.hover ? '#3df07a' : '#1f5a2c') : '#3a1218');
+      ctx.drawImage(art().vinyl[0], bx + 1, by);
+      drawText(ctx, String(cost), bx + pw - 3, by + 2, '#ffffff', FONT_SMALL, { align: 'right' });
+    } else drawText(ctx, 'MAX', x + w - 5, y + h - 10, '#5a5866', FONT_SMALL, { align: 'right' });
+    return a.clicked && enabled;
+  }
+
+  private intermission(ctx: Ctx) {
+    const g = this.game;
+    if (!g.shopOpen) {
+      // pulsanti rapidi quando il negozio e chiuso
+      const bw = 120;
+      const bx = Math.round(this.w / 2 - bw / 2);
+      const by = 46;
+      if (this.button(ctx, 'shop-open', bx, by, bw, 13, 'NEGOZIO (B)', '#ffe23d')) g.shopOpen = true;
+      if (this.button(ctx, 'go2', bx, by + 16, bw, 13, 'PROSSIMA ONDATA ▶ (INVIO)', '#a6ff3d')) g.nextWave();
+      return;
+    }
+    const w = Math.min(this.w - 12, 372);
+    const h = Math.min(this.h - 40, 214);
+    const x = Math.round(this.w / 2 - w / 2);
+    const y = Math.round(this.h / 2 - h / 2) + 8;
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.fillRect(0, 0, this.w, this.h);
+    this.box(ctx, x, y, w, h, '#ffe23d');
+    ctx.fillStyle = 'rgba(7,6,11,0.7)';
+    ctx.fillRect(x, y, w, h);
+    drawText(ctx, 'BACKSTAGE · NEGOZIO', x + 6, y + 5, '#ffe23d', FONT_BIG);
+    ctx.drawImage(art().vinyl[Math.abs(Math.floor(g.now * 6)) % 4], x + w - 60, y + 4);
+    drawText(ctx, String(g.run.vinyl), x + w - 46, y + 5, '#ffffff', FONT_BIG);
+    const cw = Math.floor((w - 16) / 3);
+    const ch = 54;
+    // fissi
+    const r = g.run;
+    const spMax = r.speakerLevel >= SPEAKERS.length;
+    const coMax = r.consoleTier >= CONSOLES.length;
+    const y1 = y + 18;
+    if (
+      this.card(ctx, 'buy-sp', x + 4, y1, cw, ch, spMax ? 'CASSE AL MASSIMO' : `CASSE: ${SPEAKERS[r.speakerLevel].name}`, spMax ? '' : 'Headroom, raggio e onde di batteria piu grandi e forti.', g.speakerUpgradeCost(), !spMax, '#ff2e88', (c, ix, iy) => {
+        const ic = this.gearIcon('speaker', Math.min(SPEAKERS.length, r.speakerLevel + (spMax ? 0 : 1)));
+        const s = Math.min(1, 16 / ic.height, 18 / ic.width);
+        c.drawImage(ic, ix, iy, Math.round(ic.width * s), Math.round(ic.height * s));
+      })
+    )
+      g.buySpeaker();
+    if (
+      this.card(ctx, 'buy-co', x + 8 + cw, y1, cw, ch, coMax ? 'CONSOLE AL MASSIMO' : `CONSOLE: ${CONSOLES[r.consoleTier].name}`, coMax ? '' : `Le modifiche entrano ogni ${CONSOLES[r.consoleTier].quantName} invece di ${CONSOLES[r.consoleTier - 1].quantName}. +HP.`, g.consoleUpgradeCost(), !coMax, '#3df0ff', (c, ix, iy) => {
+        const ic = this.gearIcon('console', Math.min(CONSOLES.length, r.consoleTier + (coMax ? 0 : 1)));
+        const s = Math.min(1, 18 / ic.width, 16 / ic.height);
+        c.drawImage(ic, ix, iy, Math.round(ic.width * s), Math.round(ic.height * s));
+      })
+    )
+      g.buyConsole();
+    const full = r.consoleHp >= r.consoleMax;
+    if (
+      this.card(ctx, 'buy-rep', x + 12 + cw * 2, y1, cw, ch, 'RIPARA CONSOLE', full ? 'La console e gia integra.' : `+${REPAIR_HP} HP alla console (${Math.ceil(r.consoleHp)}/${r.consoleMax}).`, REPAIR_COST, !full, '#3df07a', (c, ix, iy) => c.drawImage(art().battery, ix + 4, iy + 2))
+    )
+      g.buyRepair();
+    // offerte
+    const y2 = y1 + ch + 6;
+    drawText(ctx, 'OFFERTE', x + 6, y2, '#9aa0b4', FONT_SMALL);
+    const offers: ShopItem[] = g.offers.slice();
+    for (let i = 0; i < 3; i++) {
+      const it = offers[i];
+      const cx = x + 4 + i * (cw + 4);
+      if (!it) {
+        ditherRect(ctx, cx, y2 + 8, cw, ch, '#16151b', 0.5);
+        drawText(ctx, 'VENDUTO', cx + cw / 2, y2 + 8 + ch / 2 - 3, '#3a3844', FONT_SMALL, { align: 'center' });
+        continue;
+      }
+      const accent = it.kind === 'unlock' ? '#ff2e88' : it.kind === 'loop' ? '#ffe23d' : '#3df0ff';
+      if (this.card(ctx, 'offer' + i, cx, y2 + 8, cw, ch, it.name, it.desc, it.cost, true, accent, (c, ix, iy) => this.drawItemIcon(c, it.id, ix, iy))) g.buyItem(it);
+    }
+    // pulsanti
+    const by = y + h - 20;
+    if (this.button(ctx, 'reroll', x + 6, by, 92, 14, `REROLL (${g.rerollCost})`, '#ff8a1f')) g.reroll();
+    if (this.button(ctx, 'tosynth', x + 104, by, 96, 14, 'CHIUDI (ESC)', '#3df0ff')) g.shopOpen = false;
+    if (this.button(ctx, 'go', x + w - 136, by, 130, 14, 'PROSSIMA ONDATA ▶', '#a6ff3d')) g.nextWave();
+    drawText(ctx, 'Chiudi il negozio per camminare e programmare i preset alla console.'.toUpperCase(), x + w / 2, by - 8, '#5a5866', FONT_SMALL, { align: 'center' });
+  }
+
+  private button(ctx: Ctx, id: string, x: number, y: number, w: number, h: number, label: string, col: string) {
+    const a = this.gui.area(id, x, y, w, h, '');
+    rect(ctx, x, y + 1, w, h, '#000');
+    rect(ctx, x, y + (a.held ? 1 : 0), w, h - 1, a.hover ? shade(col, -0.35) : shade(col, -0.65));
+    rect(ctx, x, y + (a.held ? 1 : 0), w, 1, col);
+    drawText(ctx, label, x + w / 2, y + Math.round(h / 2) - 2 + (a.held ? 1 : 0), '#ffffff', FONT_SMALL, { align: 'center' });
+    return a.clicked;
+  }
+
+  // ------------------------------------------------------------ schermate
+  private title(ctx: Ctx) {
+    const g = this.game;
+    const t = g.now;
+    ditherRect(ctx, 0, 0, this.w, this.h, '#000000', 0.5);
+    const best = (() => {
+      try {
+        return parseInt(localStorage.getItem('asr_best') || '0', 10) || 0;
+      } catch {
+        return 0;
+      }
+    })();
+    this.deck.draw(ctx, this.gui, this.w, this.h, t, this.lastDt, best, () => this.onStart(), () => {
+      const eng = g.eng;
+      eng.resume();
+      const at = eng.now + 0.02;
+      eng.drum('kick', at, 'bass', 53, 1);
+      eng.drum('sub808', at, 'bass', 53, 1);
+    });
+    const deckW = Math.round(Math.min(this.h - 16, 250) * 0.86);
+    const side = Math.floor((this.w - deckW) / 2);
+    // comandi a sinistra
+    if (side >= 118) {
+      const bx = Math.max(4, side - 124);
+      const by = Math.round(this.h / 2 - 50);
+      this.box(ctx, bx, by, 118, 100, '#ff2e88');
+      drawText(ctx, 'COMANDI', bx + 59, by + 4, '#ff2e88', FONT_SMALL, { align: 'center' });
+      const lines: [string, string][] = [
+        ['WASD', 'MUOVI / SEQUENZE'],
+        ['TAB', 'SYNTH (ALLA CONSOLE)'],
+        ['1-0', 'CARICA PRESET'],
+        ['SHIFT+1-0', 'SALVA PRESET'],
+        ['SPAZIO', 'BEAT / DROP'],
+        ['ROTELLA', 'ZOOM E INCLINAZIONE'],
+        ['ESC', 'PAUSA'],
+        ['M', 'MUTO'],
+      ];
+      lines.forEach(([k, d], i) => {
+        drawText(ctx, k, bx + 5, by + 14 + i * 10, '#ffe23d', FONT_SMALL);
+        drawText(ctx, d, bx + 113, by + 14 + i * 10, '#c9ccd8', FONT_SMALL, { align: 'right' });
+      });
+    }
+    // il compositore emo a destra
+    if (side >= 90) {
+      const emo = art().emo.down[0];
+      const es = side >= 130 ? 4 : 3;
+      const ex = Math.round(this.w - side / 2 - (emo.width * es) / 2);
+      const ey = Math.round(this.h / 2 - (emo.height * es) / 2 + Math.abs(Math.sin(t * 7.33)) * -2);
+      ctx.drawImage(emo, ex, ey, emo.width * es, emo.height * es);
+      drawText(ctx, 'IL COMPOSITORE', ex + (emo.width * es) / 2, ey + emo.height * es + 4, '#9aa0b4', FONT_SMALL, { align: 'center' });
+    }
+    drawText(ctx, 'PREMI PLAY (O SPAZIO) PER INIZIARE', this.w / 2, this.h - 7, Math.floor(t * 2.5) % 2 === 0 ? '#3df07a' : '#6a6878', FONT_SMALL, { align: 'center', shadow: '#000' });
+  }
+
+  private stats(ctx: Ctx, cx: number, y: number) {
+    const r = this.game.run;
+    const rows: [string, string][] = [
+      ['ONDATA', String(r.wave)],
+      ['NEMICI', String(r.kills)],
+      ['VINILI', String(r.vinylTotal)],
+      ['DROP', String(r.drops)],
+      ['PERFECT', String(r.perfects)],
+    ];
+    rows.forEach(([k, v], i) => {
+      drawText(ctx, k, cx - 50, y + i * 10, '#9aa0b4', FONT_SMALL);
+      drawText(ctx, v, cx + 50, y + i * 10, '#ffffff', FONT_SMALL, { align: 'right' });
+    });
+  }
+
+  private gameOver(ctx: Ctx) {
+    const cx = Math.round(this.w / 2);
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+    ctx.fillRect(0, 0, this.w, this.h);
+    drawText(ctx, 'SILENZIO.', cx, Math.round(this.h * 0.2), '#ff3b3b', FONT_BIG, { align: 'center', scale: 3, shadow: '#000' });
+    drawText(ctx, 'LA CONSOLE SI E SPENTA', cx, Math.round(this.h * 0.2) + 26, '#c9ccd8', FONT_SMALL, { align: 'center' });
+    this.stats(ctx, cx, Math.round(this.h * 0.42));
+    if (this.button(ctx, 'retry', cx - 60, Math.round(this.h * 0.78), 120, 16, 'RIPROVA', '#ff2e88')) this.onStart();
+  }
+
+  private victory(ctx: Ctx) {
+    const g = this.game;
+    const cx = Math.round(this.w / 2);
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(0, 0, this.w, this.h);
+    drawText(ctx, 'PLAYTEST', cx, Math.round(this.h * 0.14), '#a6ff3d', FONT_BIG, { align: 'center', scale: 3, shadow: '#000' });
+    drawText(ctx, 'COMPLETATO!', cx, Math.round(this.h * 0.14) + 24, '#a6ff3d', FONT_BIG, { align: 'center', scale: 2, shadow: '#000' });
+    this.stats(ctx, cx, Math.round(this.h * 0.42));
+    if (this.button(ctx, 'endless', cx - 125, Math.round(this.h * 0.8), 120, 16, 'CONTINUA (ENDLESS)', '#3df0ff')) g.continueEndless();
+    if (this.button(ctx, 'newrun', cx + 5, Math.round(this.h * 0.8), 120, 16, 'NUOVA RUN', '#ff2e88')) this.onStart();
+  }
+
+  private pause(ctx: Ctx) {
+    const cx = Math.round(this.w / 2);
+    ctx.fillStyle = 'rgba(0,0,0,0.65)';
+    ctx.fillRect(0, 0, this.w, this.h);
+    drawText(ctx, 'PAUSA', cx, Math.round(this.h * 0.3), '#ffffff', FONT_BIG, { align: 'center', scale: 3, shadow: '#000' });
+    drawText(ctx, 'ESC PER RIPRENDERE', cx, Math.round(this.h * 0.3) + 28, '#9aa0b4', FONT_SMALL, { align: 'center' });
+  }
+}

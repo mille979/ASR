@@ -1,0 +1,21 @@
+{
+  "name": "asr",
+  "private": true,
+  "version": "0.1.0",
+  "description": "ASR - Attack Sustain Release: roguelite musicale top-down in pixel art",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0",
+    "typescript": "5.9.3",
+    "vite": "8.3.8"
+  }
+}
