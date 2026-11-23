@@ -2,7 +2,7 @@
 
 Roguelite musicale top-down in pixel art. Sei un compositore emo alla console di un rave abbandonato: programmi al volo un sintetizzatore (forme d'onda, inviluppo ASR, filtro, LFO, drum loop, arpeggiatore) per respingere ondate di mostri del rumore, ognuno sensibile a una forma d'onda.
 
-**Playtest 0.1.0**: 10 ondate, 2 boss, negozio roguelite, 10 modelli di casse, 4 console, QTE di fill e drop, due generi (BASS 140 e DARK 115). Il game design completo è in [`docs/GDD.md`](docs/GDD.md).
+**Playtest 0.1.0**: 10 ondate, 2 boss, negozio roguelite, 10 modelli di casse, 4 console, QTE di fill e drop, due generi (BASS 140 e DARK 115), keytar direzionale, tre personaggi (DJ MIKO, KIKA, NINA) scelti dal menu CDJ. Il game design completo è in [`docs/GDD.md`](docs/GDD.md).
 
 ## Avvio
 
@@ -25,6 +25,7 @@ Consigliate le cuffie: il basso a 140 BPM è sintetizzato in tempo reale con Web
 | TAB | apri/chiudi il synth (solo alla console) |
 | 1-0 / SHIFT+1-0 | carica / salva preset |
 | SPAZIO | colpo sul beat nei QTE · avvia il DROP |
+| Mouse (tieni premuto) | keytar: arpeggi a tempo verso il cursore |
 | Rotella | zoom (da top-down a vista inclinata) |
 | B / INVIO | negozio / prossima ondata (tra le ondate) |
 | ESC | chiudi pannelli · pausa |

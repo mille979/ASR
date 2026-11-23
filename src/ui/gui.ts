@@ -23,6 +23,9 @@ export class Gui {
   t = 0;
   enabled = true;
   captureWheel = true;
+  /** feedback sonoro dei widget */
+  sound: (kind: 'hover' | 'click' | 'tick' | 'toggle' | 'pad' | 'detent') => void = () => {};
+  private prevHot: string | null = null;
   private evPressed = false;
   private evReleased = false;
   private evDbl = false;
@@ -93,6 +96,8 @@ export class Gui {
     this.ctx.imageSmoothingEnabled = false;
   }
   end() {
+    if (this.hot && this.hot !== this.prevHot && !this.down) this.sound('hover');
+    this.prevHot = this.hot;
     if (this.released) this.active = null;
     this.wheel = 0;
     this.canvas.style.cursor = this.active ? 'ns-resize' : this.hot ? 'pointer' : 'default';
@@ -178,6 +183,7 @@ export class Gui {
       if (a.hover && this.wheel) v = clamp(v - this.wheel * (this.shift ? 0.01 : 0.04), 0, 1);
       if (a.hover && this.dbl && o.def !== undefined) v = o.def;
       if (o.steps) v = Math.round(v * (o.steps - 1)) / (o.steps - 1);
+      if (Math.floor(v * 24 + 1e-6) !== Math.floor(value * 24 + 1e-6)) this.sound('tick');
     }
     // anello LED
     const segs = Math.max(11, Math.round(r * 2.2));
@@ -229,6 +235,7 @@ export class Gui {
           break;
         }
     }
+    if (idx !== index) this.sound('detent');
     const ctx = this.ctx;
     const a0 = Math.PI * 0.75;
     const span = Math.PI * 1.5;
@@ -263,6 +270,7 @@ export class Gui {
     }
     if (draw) draw(ctx, x, y + oy, w, h);
     if (a.hover && !o.disabled) strokeRect(ctx, x - 1, y - 1 + oy, w + 2, h + 1, 'rgba(255,255,255,0.35)');
+    if (a.clicked && !o.disabled) this.sound('pad');
     return a.clicked && !o.disabled;
   }
 
@@ -271,7 +279,10 @@ export class Gui {
     const ctx = this.ctx;
     const a = this.area(id, x - 1, y - 1, 9, 13, o.disabled ? '' : tip);
     let v = on;
-    if (a.clicked && !o.disabled) v = !v;
+    if (a.clicked && !o.disabled) {
+      v = !v;
+      this.sound('toggle');
+    }
     rect(ctx, x, y + 2, 7, 9, '#0b0a0f');
     rect(ctx, x + 1, y + 3, 5, 7, '#2a2832');
     circle(ctx, x + 3.5, y + 6.5, 2, '#8a8fa2');

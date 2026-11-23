@@ -15,6 +15,8 @@ export class Input {
   wheel = 0;
   mouseX = 0;
   mouseY = 0;
+  /** tasto sinistro premuto sul mondo/HUD (non sul synth) */
+  mouseDown = false;
 
   constructor() {
     window.addEventListener('keydown', (e) => {
@@ -36,6 +38,16 @@ export class Input {
       },
       { passive: false },
     );
+    window.addEventListener('pointerdown', (e) => {
+      const id = (e.target as HTMLElement | null)?.id;
+      if (e.button === 0 && (id === 'hud' || id === 'world')) this.mouseDown = true;
+      this.mouseX = e.clientX;
+      this.mouseY = e.clientY;
+    });
+    window.addEventListener('pointerup', (e) => {
+      if (e.button === 0) this.mouseDown = false;
+    });
+    window.addEventListener('blur', () => (this.mouseDown = false));
     window.addEventListener('mousemove', (e) => {
       this.mouseX = e.clientX;
       this.mouseY = e.clientY;

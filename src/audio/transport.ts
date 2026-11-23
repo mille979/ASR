@@ -1,4 +1,4 @@
-import { Chord, DrumInst, GATE_STEPS, GENRES, LFO_STEPS, LOOP_BY_ID } from '../core/config';
+import { Chord, DrumInst, GATE_STEPS, GENRES, LFO_STEPS, LOOP_BY_ID, Wave } from '../core/config';
 import { EnvSegment, Patch, clonePatch, currentLoopId, makeSegment, patchEquals, segBreakpoints, segLevel, stepDurFor } from '../core/patch';
 import { mtof } from '../core/util';
 import { AudioEngine } from './audio';
@@ -29,6 +29,7 @@ export interface StepEvent {
   dropDownbeat: boolean;
   fillBar: boolean;
   section: SectionId;
+  keytar: { note: number } | null;
 }
 
 const LOOKAHEAD = 0.12;
@@ -69,6 +70,10 @@ export class Transport {
   /** impostati dal gioco: modo dell'arrangiamento e intensita (0..1) */
   mode: Mode = 'fight';
   intensity = 0;
+  /** keytar suonata dal giocatore (mouse premuto) e sua forma d'onda */
+  keytar = false;
+  keytarWave: Wave = 'sine';
+  private keytarIdx = 0;
   sec: Section = SECTIONS.A;
   private gateIdx = 0;
   private leadNotes: LeadNote[] = [];
@@ -356,6 +361,18 @@ export class Transport {
       }
     }
 
+    // --- keytar: arpeggio a crome sugli accordi del momento
+    let keytar: StepEvent['keytar'] = null;
+    if (!this.keytar) this.keytarIdx = 0;
+    else if (sib % 2 === 0) {
+      const tones = chordTones(chord);
+      const up = [...tones, ...tones.map((n) => n + 12)];
+      const pattern = [0, 1, 2, 3, 4, 3, 2, 1];
+      const k = pattern[this.keytarIdx++ % pattern.length];
+      eng.keytarNote(t, up[k], this.keytarWave);
+      keytar = { note: k };
+    }
+
     this.events.push({
       time: t,
       step: this.step,
@@ -374,6 +391,7 @@ export class Transport {
       dropDownbeat,
       fillBar,
       section: sec.id,
+      keytar,
     });
     this.nextTime += this.stepDur;
   }

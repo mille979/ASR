@@ -571,6 +571,109 @@ export class AudioEngine {
     this.noiseHit(0.7, 0.35, 2500);
     [0, 7, 12, 19].forEach((s, i) => this.blip('square', 440 * Math.pow(2, s / 12), 440 * Math.pow(2, s / 12), 0.12, 0.05, 0.1 + i * 0.07));
   }
+  // ------------------------------------------------------------ suoni dell'interfaccia
+  sfxHover() {
+    if (!this.limit('hover', 0.05)) return;
+    this.blip('triangle', 3200, 2800, 0.018, 0.025);
+  }
+  /** scatto della manopola */
+  sfxTick() {
+    if (!this.limit('tick', 0.025)) return;
+    this.blip('square', 1600 + Math.random() * 300, 1200, 0.008, 0.03);
+  }
+  /** levetta metallica */
+  sfxToggle() {
+    this.noiseHit(0.025, 0.18, 3500, 'highpass');
+    this.blip('square', 520, 260, 0.03, 0.06);
+  }
+  /** pad gommoso */
+  sfxPad() {
+    if (!this.limit('pad', 0.03)) return;
+    this.blip('sine', 420, 180, 0.05, 0.13);
+    this.noiseHit(0.015, 0.06, 1800, 'bandpass');
+  }
+  /** selettore a scatti */
+  sfxDetent() {
+    this.blip('square', 900, 700, 0.012, 0.05);
+    this.blip('square', 1300, 1100, 0.01, 0.035, 0.018);
+  }
+  /** woosh: rumore filtrato che sale (apertura) o scende (chiusura) */
+  sfxWoosh(open: boolean, dur = 0.28, vol = 0.22) {
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const n = this.noiseSource(t, dur + 0.05);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 1.2;
+    bp.frequency.setValueAtTime(open ? 350 : 2600, t);
+    bp.frequency.exponentialRampToValueAtTime(open ? 2600 : 300, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.4);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    n.connect(bp).connect(g).connect(this.sfx);
+  }
+  /** il piatto che parte: motore che prende giri + woosh lungo */
+  sfxSpinUp() {
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(40, t);
+    o.frequency.exponentialRampToValueAtTime(330, t + 0.55);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(300, t);
+    lp.frequency.exponentialRampToValueAtTime(3000, t + 0.55);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.12, t + 0.1);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.75);
+    o.connect(lp).connect(g).connect(this.sfx);
+    o.start(t);
+    o.stop(t + 0.8);
+    this.sfxWoosh(false, 1.9, 0.18);
+  }
+  sfxSelect() {
+    this.blip('square', 660, 660, 0.04, 0.06);
+    this.blip('square', 990, 990, 0.06, 0.06, 0.05);
+  }
+
+  /** nota della keytar: saw+square brillante con un piccolo glide */
+  keytarNote(t: number, midi: number, wave: Wave) {
+    const ctx = this.ctx;
+    const f = mtof(midi);
+    const o1 = ctx.createOscillator();
+    const o2 = ctx.createOscillator();
+    o1.type = OSC_TYPE[wave];
+    o2.type = 'square';
+    o1.frequency.setValueAtTime(f * 0.97, t);
+    o1.frequency.exponentialRampToValueAtTime(f, t + 0.03);
+    o2.frequency.value = f * 2;
+    const g2 = ctx.createGain();
+    g2.gain.value = 0.25;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 5;
+    lp.frequency.setValueAtTime(5200, t);
+    lp.frequency.exponentialRampToValueAtTime(1200, t + 0.16);
+    const g = ctx.createGain();
+    const lv = wave === 'sine' ? 0.16 : wave === 'tri' ? 0.13 : 0.07;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(lv, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+    o1.connect(lp);
+    o2.connect(g2).connect(lp);
+    lp.connect(g).connect(this.layers);
+    const ds = ctx.createGain();
+    ds.gain.value = 0.3;
+    g.connect(ds).connect(this.delaySend);
+    o1.start(t);
+    o2.start(t);
+    o1.stop(t + 0.22);
+    o2.stop(t + 0.22);
+  }
+
   sfxPowerup() {
     [0, 5, 9, 12, 17].forEach((s, i) => this.blip('triangle', 660 * Math.pow(2, s / 12), 660 * Math.pow(2, s / 12), 0.08, 0.1, i * 0.035));
   }

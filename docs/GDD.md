@@ -21,8 +21,11 @@ Roguelite musicale top-down in pixel art. Sei un compositore emo che, da una con
 | Tasti QTE | **WASD, solo alla console** (lontano dalla console WASD muove) |
 | Generi | **BASS 140** e **DARK 115** (darksynth), cambiabili dal synth a inizio battuta. Altri in futuro |
 | Ambientazione | Capannone rave abbandonato, mostri del rumore colorati per debolezza |
-| Camera | Top-down; zoomando si inclina come le mappe (rotella) |
-| Menu iniziale | Un CDJ in metallo spazzolato: il tasto **PLAY/PAUSE** illuminato avvia la partita |
+| Camera | Top-down da lontano; l'inclinazione parte già con pochi scatti di rotella |
+| Menu iniziale | Un CDJ in metallo spazzolato: il tasto **PLAY/PAUSE** illuminato avvia la partita, gli hot cue scelgono il personaggio |
+| Transizione | Al PLAY il menu si tuffa nel jog e la camera arretra dal piatto della console di gioco fino all'inquadratura normale |
+| Personaggi | DJ MIKO, KIKA, NINA: solo estetici |
+| Attacco direzionale | Keytar a tracolla: mouse premuto, arpeggi a crome verso il cursore |
 
 ---
 
@@ -82,8 +85,13 @@ Ogni sorgente (oscillatori, batteria, arp) occupa una parte dell'**headroom** de
 - **RELEASE**: quanto resta accesa l'aura dopo la chiusura del gate.
 - **GATE**: ogni quanto si riapre l'inviluppo. HOLD = drone puro.
 
-### Cutoff
-Aperto = aura grande (raggio ×1.35) ma danno diluito (×0.75). Chiuso = aura piccola (×0.65) e concentrata (×1.4).
+### Cutoff: intensità contro distanza
+Il filtro regola il rapporto intensità/distanza **a energia costante** (raggio × danno resta uguale). I bassi viaggiano lontano, gli alti colpiscono forte da vicino:
+- cutoff chiuso (0): raggio ×1.41, danno ×0.71;
+- cutoff a metà: raggio ×1, danno ×1;
+- cutoff aperto (1): raggio ×0.71, danno ×1.41.
+
+Esempio: invece di 10 danni/s entro 5 caselle, col cutoff basso fa 5 danni/s entro 10. Anche il suono segue: più cupo e "lontano" col cutoff basso.
 
 ### Batteria
 Ogni colpo genera un anello che parte dal centro e colpisce una volta ogni nemico che attraversa.
@@ -142,6 +150,17 @@ DARK 115: anelli +22% danno e +18% portata (compensa il tempo più lento).
 
 ---
 
+## 6a. Keytar: l'attacco direzionale
+
+Il compositore porta a tracolla una **keytar** collegata al synth. È la giustificazione dell'attacco direzionale: mentre la console difende il centro, il performer può suonare dove vuole.
+
+- **Tieni premuto il mouse**: suona un arpeggio a crome sugli accordi del brano (sempre a tempo e intonato) e ogni nota parte verso il cursore come un proiettile.
+- Usa la **forma d'onda di OSC 1**, con le stesse debolezze (×2 / ×0.4) e lo stesso tratto contro l'armatura per SAW. Danno base 3.6 a nota, portata 8.5 caselle, colpisce il primo nemico.
+- Funziona **ovunque**, anche lontano dalla console: è l'unico modo di difendersi mentre raccogli i vinili o scappi dai GLITCH. Mentre suoni ti muovi un po' più piano (−15%).
+- Non suona con il synth o il negozio aperti, durante il K.O. e quando il mouse è su un pulsante.
+
+---
+
 ## 6b. Musica: l'arrangiatore
 
 La musica è generata dal vivo e segue la partita, così non ripete per minuti lo stesso giro. Tutto ciò che l'arrangiatore aggiunge è **solo audio**: anelli e danni restano quelli del loop di batteria scelto, quindi il bilanciamento non dipende dalla sezione.
@@ -196,12 +215,25 @@ Prima i nemici normali morivano in media a 14-15 caselle dalla console, colpiti 
 | TAB | apri/chiudi il synth (solo alla console) |
 | 1-0 / SHIFT+1-0 | carica / salva preset |
 | SPAZIO | colpo sul beat nei QTE · avvia il DROP |
+| Mouse (tieni premuto) | keytar: arpeggi verso il cursore |
 | Rotella | zoom (la camera si inclina) |
 | B / INVIO | negozio / prossima ondata (tra le ondate) |
 | ESC | chiudi pannelli · pausa |
 | M | muto |
 
 Sul synth: trascina le manopole in verticale (SHIFT = regolazione fine), rotella per ritoccare, doppio click per il valore di default.
+
+---
+
+## 8b. Personaggi, interfaccia e regia
+
+- **Personaggi** (solo estetici, scelti dagli hot cue A/B/C del CDJ, con 1-3 o con ◀ ▶; la scelta resta salvata):
+  - **DJ MIKO**: vestito di nero, ciuffo emo sull'occhio, cuffie rosa al collo;
+  - **KIKA**: capelli fucsia a pon pon, maglietta bianca col cuore, gonna a pieghe;
+  - **NINA**: capelli rossi con frangetta, felpa lilla col fulmine (omaggio a Ninajirachi).
+- **Transizione dal menu**: al PLAY il menu si tuffa nel jog del CDJ. Sotto, la camera di gioco parte attaccata al jog sinistro del controller sulla console, a pixel giganti, e arretra in 2.8 s fino all'inquadratura di gioco; l'HUD compare alla fine.
+- **Camera**: da lontano quasi top-down, poi si inclina già dai primi scatti di rotella (fino a 48°).
+- **Suoni dell'interfaccia** (sintetizzati al volo): tick al passaggio sui controlli, scatti delle manopole, levette, pad, selettori, woosh di apertura e chiusura di synth e negozio, motore del piatto che parte al PLAY.
 
 ---
 

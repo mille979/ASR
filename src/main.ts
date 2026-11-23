@@ -3,6 +3,7 @@ import { clamp } from './core/util';
 import { GOOD_WIN, Game, PERFECT_WIN } from './game/game';
 import { Input } from './input';
 import { Hud } from './ui/hud';
+import { CHAR_IDS } from './gfx/characters';
 import { SYNTH_H, SYNTH_W, SynthPanel } from './ui/synthPanel';
 import { World } from './world/world';
 
@@ -32,6 +33,8 @@ let starting = false;
 hud.onStart = () => {
   if (starting) return;
   starting = true;
+  if (game.phase === 'title') hud.beginTitleOut();
+  eng.sfxSpinUp();
   eng.resume().finally(() => {
     game.startRun().finally(() => {
       starting = false;
@@ -39,7 +42,13 @@ hud.onStart = () => {
   });
 };
 window.addEventListener('keydown', (e) => {
-  if (game.phase === 'title' && (e.code === 'Space' || e.code === 'Enter')) hud.onStart();
+  if (game.phase !== 'title') return;
+  if (e.code === 'Space' || e.code === 'Enter') hud.onStart();
+  const i = CHAR_IDS.indexOf(game.charId);
+  if (e.code === 'ArrowLeft') game.setChar(CHAR_IDS[(i + CHAR_IDS.length - 1) % CHAR_IDS.length]);
+  if (e.code === 'ArrowRight') game.setChar(CHAR_IDS[(i + 1) % CHAR_IDS.length]);
+  const d = /^Digit([1-9])$/.exec(e.code);
+  if (d && parseInt(d[1], 10) <= CHAR_IDS.length) game.setChar(CHAR_IDS[parseInt(d[1], 10) - 1]);
 });
 
 // pausa automatica se la scheda va in background
@@ -57,7 +66,17 @@ function layoutSynth() {
   synthCanvas.style.width = `${SYNTH_W * synthScale}px`;
   synthCanvas.style.height = `${SYNTH_H * synthScale}px`;
 }
+let lastSynthOpen = false;
+let lastShopOpen = false;
 function animateSynth(dt: number) {
+  if (game.synthOpen !== lastSynthOpen) {
+    lastSynthOpen = game.synthOpen;
+    eng.sfxWoosh(game.synthOpen);
+  }
+  if (game.shopOpen !== lastShopOpen) {
+    lastShopOpen = game.shopOpen;
+    eng.sfxWoosh(game.shopOpen, 0.22, 0.16);
+  }
   const target = game.synthOpen ? 1 : 0;
   const speed = 6;
   synthOpenAmt = clamp(synthOpenAmt + Math.sign(target - synthOpenAmt) * dt * speed, 0, 1);
@@ -89,6 +108,7 @@ function frame(now: number) {
     game.update(dt);
     world.render();
     hud.draw(dt);
+    game.uiBlock = !!hud.gui.hot;
     animateSynth(dt);
     if (synthOpenAmt > 0.001) synth.draw(dt);
   } catch (err) {

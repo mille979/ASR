@@ -1,228 +1,11 @@
 // Sprite in pixel art generati via codice: personaggio emo, nemici del rumore, loot, oggetti di scena.
 import { EnemyKind, WAVE_COLOR, WAVE_DARK, Wave } from '../core/config';
 import { Ctx, circle, ellipse, flipH, hash2, line, makeCanvas, outlined, px, rect, shade, silhouette } from './pixel';
+import { CHAR_IDS, CharId, charFrames, keytarFrames } from './characters';
 
 export const OUTLINE = '#0b0810';
 
-// ------------------------------------------------------------------ personaggio emo
-const C = {
-  hair: '#1d1826',
-  hairD: '#120f18',
-  sheen: '#4b3f63',
-  skin: '#f3d7ca',
-  skinS: '#cfa296',
-  eye: '#160818',
-  liner: '#5a1d5e',
-  mouth: '#86414f',
-  hood: '#26222e',
-  hoodL: '#3b3647',
-  hoodD: '#18151e',
-  string: '#9b96a8',
-  pink: '#ff2e88',
-  pinkD: '#a3165a',
-  pinkL: '#ff8ac0',
-  belt: '#0f0d12',
-  stud: '#c4c8d6',
-  jeans: '#16131d',
-  jeansL: '#2c2837',
-  shoe: '#101015',
-  white: '#ececf4',
-};
-
 type Dir = 'down' | 'up' | 'right' | 'left';
-
-function emoFrame(dir: 'down' | 'up' | 'right', frame: number): HTMLCanvasElement {
-  const [cv, ctx] = makeCanvas(14, 22);
-  const R = (x: number, y: number, w: number, h: number, c: string) => rect(ctx, x, y, w, h, c);
-  const P = (x: number, y: number, c: string) => px(ctx, x, y, c);
-  const clear = (x: number, y: number) => ctx.clearRect(x, y, 1, 1);
-  const step = frame === 1 ? -1 : frame === 3 ? 1 : 0; // -1 piede sinistro alzato, +1 destro
-  const bob = frame === 1 || frame === 3 ? 0 : 0;
-
-  if (dir === 'down') {
-    // capelli
-    R(2, 0 + bob, 10, 4, C.hair);
-    clear(2, 0);
-    clear(11, 0);
-    R(2, 4, 1, 5, C.hair);
-    R(11, 4, 1, 4, C.hair);
-    // viso
-    R(3, 3, 8, 7, C.skin);
-    clear(3, 9);
-    clear(10, 9);
-    R(10, 4, 1, 5, C.skinS);
-    R(4, 9, 6, 1, C.skinS);
-    // ciuffo che copre l'occhio
-    R(3, 3, 7, 1, C.hair);
-    R(3, 4, 5, 1, C.hair);
-    R(3, 5, 4, 1, C.hair);
-    R(3, 6, 3, 1, C.hair);
-    R(3, 7, 2, 1, C.hair);
-    P(3, 8, C.hair);
-    P(9, 3, C.hairD);
-    P(7, 4, C.hairD);
-    P(6, 5, C.hairD);
-    // riflessi
-    R(4, 1, 3, 1, C.sheen);
-    R(3, 2, 2, 1, C.sheen);
-    P(8, 1, C.sheen);
-    // occhio visibile con eyeliner
-    R(8, 5, 1, 2, C.eye);
-    P(9, 5, C.liner);
-    P(8, 7, C.liner);
-    P(7, 8, C.mouth);
-    // collo + cuffie
-    R(5, 10, 4, 1, C.skinS);
-    // felpa
-    R(3, 11, 8, 6, C.hood);
-    R(3, 11, 1, 6, C.hoodL);
-    R(10, 11, 1, 6, C.hoodD);
-    R(5, 15, 4, 1, C.hoodD);
-    P(5, 12, C.string);
-    P(5, 13, C.string);
-    P(8, 12, C.string);
-    P(8, 13, C.string);
-    P(6, 13, C.pink);
-    P(7, 14, C.pink);
-    P(6, 14, C.pinkD);
-    // cuffie al collo
-    R(3, 10, 2, 2, C.pink);
-    R(9, 10, 2, 2, C.pink);
-    P(3, 10, C.pinkL);
-    P(9, 10, C.pinkL);
-    R(5, 11, 4, 1, C.pinkD);
-    // braccia
-    const lh = step === -1 ? 16 : 17;
-    const rh = step === 1 ? 16 : 17;
-    R(2, 12, 1, lh - 12, C.hoodL);
-    R(11, 12, 1, rh - 12, C.hoodD);
-    P(2, lh, C.skin);
-    P(11, rh, C.skinS);
-    // cintura borchiata
-    R(3, 17, 8, 1, C.belt);
-    P(4, 17, C.stud);
-    P(6, 17, C.stud);
-    P(8, 17, C.stud);
-    P(10, 17, C.stud);
-    // gambe e scarpe
-    const leg = (x: number, lifted: boolean, light: boolean) => {
-      const col = light ? C.jeansL : C.jeans;
-      if (lifted) {
-        R(x, 18, 3, 1, col);
-        R(x - (x < 6 ? 1 : 0), 19, 4, 1, C.shoe);
-        R(x - (x < 6 ? 1 : 0), 20, 4, 1, C.white);
-      } else {
-        R(x, 18, 3, 2, col);
-        R(x - (x < 6 ? 1 : 0), 20, 4, 1, C.shoe);
-        R(x - (x < 6 ? 1 : 0), 21, 4, 1, C.white);
-      }
-    };
-    leg(4, step === -1, true);
-    leg(7, step === 1, false);
-  } else if (dir === 'up') {
-    R(2, 0, 10, 10, C.hair);
-    clear(2, 0);
-    clear(11, 0);
-    clear(2, 9);
-    clear(11, 9);
-    R(4, 1, 4, 1, C.sheen);
-    R(3, 2, 2, 1, C.sheen);
-    P(9, 2, C.sheen);
-    P(5, 6, C.hairD);
-    P(8, 5, C.hairD);
-    P(6, 8, C.hairD);
-    P(9, 8, C.hairD);
-    R(5, 10, 4, 1, C.skinS);
-    R(3, 11, 8, 6, C.hood);
-    R(3, 11, 1, 6, C.hoodD);
-    R(10, 11, 1, 6, C.hoodL);
-    R(4, 11, 6, 3, C.hoodD);
-    R(5, 12, 4, 1, C.hood);
-    R(3, 10, 8, 1, C.pinkD);
-    P(3, 10, C.pink);
-    P(10, 10, C.pink);
-    const lh = step === 1 ? 16 : 17;
-    const rh = step === -1 ? 16 : 17;
-    R(2, 12, 1, lh - 12, C.hoodD);
-    R(11, 12, 1, rh - 12, C.hoodL);
-    P(2, lh, C.skinS);
-    P(11, rh, C.skin);
-    R(3, 17, 8, 1, C.belt);
-    P(5, 17, C.stud);
-    P(8, 17, C.stud);
-    const leg = (x: number, lifted: boolean) => {
-      if (lifted) {
-        R(x, 18, 3, 1, C.jeans);
-        R(x, 19, 3, 1, C.shoe);
-        R(x, 20, 3, 1, C.white);
-      } else {
-        R(x, 18, 3, 2, C.jeans);
-        R(x, 20, 3, 1, C.shoe);
-        R(x, 21, 3, 1, C.white);
-      }
-    };
-    leg(4, step === 1);
-    leg(7, step === -1);
-  } else {
-    // profilo verso destra
-    R(3, 0, 8, 4, C.hair);
-    clear(3, 0);
-    clear(10, 0);
-    R(2, 2, 1, 6, C.hair);
-    R(3, 4, 3, 5, C.hair);
-    R(6, 3, 5, 7, C.skin);
-    clear(10, 9);
-    P(11, 6, C.skin);
-    R(6, 9, 4, 1, C.skinS);
-    P(6, 6, C.skinS);
-    R(6, 3, 5, 1, C.hair);
-    R(7, 4, 4, 1, C.hair);
-    R(8, 5, 3, 2, C.hair);
-    P(11, 4, C.hair);
-    P(11, 5, C.hairD);
-    P(9, 7, C.liner);
-    P(10, 8, C.mouth);
-    R(4, 1, 3, 1, C.sheen);
-    P(3, 2, C.sheen);
-    R(6, 10, 3, 1, C.skinS);
-    R(4, 11, 6, 6, C.hood);
-    R(4, 11, 1, 6, C.hoodD);
-    R(3, 11, 2, 3, C.hoodD);
-    R(5, 10, 2, 2, C.pink);
-    P(5, 10, C.pinkL);
-    // braccio
-    if (frame === 1) {
-      R(7, 12, 2, 4, C.hoodL);
-      P(9, 15, C.skin);
-    } else if (frame === 3) {
-      R(5, 12, 2, 4, C.hoodL);
-      P(4, 15, C.skin);
-    } else {
-      R(6, 12, 2, 5, C.hoodL);
-      P(6, 17, C.skin);
-    }
-    R(4, 17, 6, 1, C.belt);
-    P(6, 17, C.stud);
-    P(8, 17, C.stud);
-    if (frame === 1 || frame === 3) {
-      const front = frame === 1 ? C.jeansL : C.jeans;
-      const back = frame === 1 ? C.jeans : C.jeansL;
-      R(4, 18, 2, 2, back);
-      R(3, 20, 3, 1, C.shoe);
-      R(3, 21, 3, 1, C.white);
-      R(7, 18, 2, 2, front);
-      R(7, 20, 4, 1, C.shoe);
-      R(7, 21, 4, 1, C.white);
-      P(10, 20, C.white);
-    } else {
-      R(5, 18, 3, 2, C.jeans);
-      R(5, 20, 5, 1, C.shoe);
-      R(5, 21, 5, 1, C.white);
-      P(9, 20, C.white);
-    }
-  }
-  return outlined(cv, OUTLINE);
-}
 
 // ------------------------------------------------------------------ nemici
 function speckle(ctx: Ctx, w: number, h: number, seed: number, color: string, density: number) {
@@ -564,6 +347,8 @@ function anim(frames: HTMLCanvasElement[]): Anim {
 
 export interface Art {
   emo: Record<Dir, HTMLCanvasElement[]>;
+  chars: Record<CharId, Record<Dir, HTMLCanvasElement[]>>;
+  keytar: Record<Dir, HTMLCanvasElement>;
   enemies: Record<Exclude<EnemyKind, 'feedback' | 'larsen'>, { right: Anim; left: Anim }>;
   bosses: Record<'feedback' | 'larsen', Record<Wave, Anim>>;
   vinyl: HTMLCanvasElement[];
@@ -579,10 +364,7 @@ export interface Art {
 let ART: Art | null = null;
 export function art(): Art {
   if (ART) return ART;
-  const down = [0, 1, 2, 3].map((f) => emoFrame('down', f));
-  const up = [0, 1, 2, 3].map((f) => emoFrame('up', f));
-  const right = [0, 1, 2, 3].map((f) => emoFrame('right', f));
-  const left = right.map(flipH);
+  const chars = Object.fromEntries(CHAR_IDS.map((id) => [id, charFrames(id)])) as Record<CharId, Record<Dir, HTMLCanvasElement[]>>;
   const lr = (frames: HTMLCanvasElement[]) => ({ right: anim(frames), left: anim(frames.map(flipH)) });
   const sym = (frames: HTMLCanvasElement[]) => {
     const a = anim(frames);
@@ -591,7 +373,9 @@ export function art(): Art {
   const bossSet = (fn: (f: number, t: string, d: string) => HTMLCanvasElement) =>
     Object.fromEntries((['sine', 'square', 'saw', 'tri'] as Wave[]).map((w) => [w, anim([0, 1].map((f) => fn(f, WAVE_COLOR[w], WAVE_DARK[w])))])) as Record<Wave, Anim>;
   ART = {
-    emo: { down, up, right, left },
+    emo: chars.miko,
+    chars,
+    keytar: keytarFrames(),
     enemies: {
       hum: sym([0, 1, 2, 3].map(humFrame)),
       glitch: sym([0, 1, 2, 3].map(glitchFrame)),

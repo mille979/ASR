@@ -384,10 +384,14 @@ export const SPEAKER_POS = [
 
 // ---------------------------------------------------------------- combattimento
 export const AURA_BASE_RADIUS = 3.4;
-export const AURA_DPS = 26;
+export const AURA_DPS = 28; // a cutoff 0.5 il moltiplicatore del filtro vale 1
 export const PUNCH_DPS = 12; // danno punch al secondo equivalente (normalizzato sul gate)
 export const RESO_DPS = 26;
 export const ARP_DMG = 7;
+// keytar a tracolla: attacco direzionale a crome, usa la forma d'onda di OSC 1
+export const KEYTAR_DMG = 3.6;
+export const KEYTAR_SPEED = 16;
+export const KEYTAR_RANGE = 8.5;
 export const PLAYER_SPEED = 4.6;
 export const PLAYER_HP = 5;
 export const CONSOLE_HP = 100;

@@ -268,6 +268,22 @@ function table(ctx: Ctx, x: number, y: number, w: number, h: number, top: string
   line(ctx, x + 2, y + 3, x + w - 3, y + h - 1, shade(legs, -0.3));
 }
 
+/** pixel del centro del jog sinistro della console 1, prima del contorno */
+export const CONSOLE_JOG_PX = { x: 8, y: 11 };
+
+/** jog wheel visto quasi dall'alto: piatto argentato, anello ciano, display centrale */
+function jogWheel(ctx: Ctx, cx: number, cy: number, f: number) {
+  ellipse(ctx, cx + 0.5, cy + 0.5, 5, 4, '#0b0a0e');
+  ellipse(ctx, cx + 0.5, cy + 0.5, 4.5, 3.6, '#3df0ff');
+  ellipse(ctx, cx + 0.5, cy + 0.5, 3.6, 2.8, '#b9becd');
+  px(ctx, cx - 2, cy - 1, '#ffffff');
+  px(ctx, cx - 1, cy - 2, '#e3e6ef');
+  ellipse(ctx, cx + 0.5, cy + 0.5, 1.6, 1.3, '#07060b');
+  const a = (f / 4) * Math.PI * 2;
+  px(ctx, cx + Math.round(Math.cos(a) * 3), cy + Math.round(Math.sin(a) * 2), '#ff2e88');
+  px(ctx, cx, cy, '#ff2e88');
+}
+
 function turntable(ctx: Ctx, x: number, y: number, f: number) {
   rect(ctx, x, y, 14, 9, '#b9becd');
   rect(ctx, x, y, 14, 1, '#e3e6ef');
@@ -313,25 +329,35 @@ function mixer(ctx: Ctx, x: number, y: number, w: number, f: number) {
 }
 
 const CONSOLE_MODELS: Model[] = [
-  // 1. controller USB + laptop
+  // 1. controller DJ a due jog + laptop (il "piatto" del menu CDJ e quello di sinistra)
   {
-    w: 36,
-    h: 22,
+    w: 40,
+    h: 24,
     draw: (ctx, p, f) => {
-      table(ctx, 0, 9, 36, 13, '#8a8f9c', '#555a66');
-      // laptop
-      rect(ctx, 4, 1, 14, 9, '#2c2c34');
-      rect(ctx, 5, 2, 12, 6, '#0d2a33');
-      for (let x = 0; x < 12; x++) px(ctx, 5 + x, 5 + Math.round(Math.sin((x + f * 2) * 0.9) * 1.5), '#3df0ff');
-      rect(ctx, 3, 9, 16, 2, '#9ea3b3');
-      // pad controller
-      rect(ctx, 21, 6, 12, 4, '#18171c');
+      table(ctx, 0, 15, 40, 9, '#8a8f9c', '#555a66');
+      // laptop su supporto, dietro al controller
+      rect(ctx, 13, 0, 14, 8, '#2c2c34');
+      rect(ctx, 14, 1, 12, 5, '#0d2a33');
+      for (let x = 0; x < 12; x++) px(ctx, 14 + x, 3 + Math.round(Math.sin((x + f * 2) * 0.9) * 1.2), '#3df0ff');
+      rect(ctx, 18, 8, 4, 1, '#555a66');
+      // corpo del controller
+      rect(ctx, 1, 7, 38, 9, '#16151b');
+      rect(ctx, 1, 7, 38, 1, '#3a3944');
+      rect(ctx, 1, 15, 38, 1, '#0b0a0e');
+      jogWheel(ctx, CONSOLE_JOG_PX.x, CONSOLE_JOG_PX.y, f);
+      jogWheel(ctx, 32, CONSOLE_JOG_PX.y, f + 2);
+      // mixer centrale con fader e pad
+      for (let i = 0; i < 3; i++) {
+        rect(ctx, 16 + i * 3, 9, 1, 4, '#0b0a0e');
+        rect(ctx, 16 + i * 3, 9 + ((i + f) % 3), 1, 1, '#f0f2ff');
+      }
       const cols = ['#ff2e88', '#3df0ff', '#ffe23d', '#a6ff3d'];
       for (let i = 0; i < 4; i++) {
         const lit = (i + f) % 4 === 0 || p;
-        rect(ctx, 22 + i * 3, 7, 2, 2, lit ? cols[i] : shade(cols[i], -0.6));
+        rect(ctx, 14 + i * 3, 13, 2, 1, lit ? cols[i] : shade(cols[i], -0.6));
       }
-      line(ctx, 18, 10, 22, 10, '#111');
+      rect(ctx, 25, 9, 1, 4, '#0b0a0e');
+      px(ctx, 25, 10 + (f % 2), '#ff2e88');
     },
   },
   // 2. giradischi + mixer

@@ -29,7 +29,14 @@ export class SynthPanel {
     canvas.height = SYNTH_H;
     this.gui = new Gui(canvas);
     this.game = game;
-    this.gui.onInteract = () => game.eng.sfxClick();
+    const e = game.eng;
+    this.gui.sound = (k) => {
+      if (k === 'hover') e.sfxHover();
+      else if (k === 'tick') e.sfxTick();
+      else if (k === 'toggle') e.sfxToggle();
+      else if (k === 'detent') e.sfxDetent();
+      else e.sfxPad();
+    };
   }
 
   private icon(w: Wave, color: string) {
@@ -319,7 +326,7 @@ export class SynthPanel {
     s.filter.cutoff = this.gui.knob('flt-cut', x + 30, y + 32, 12, s.filter.cutoff, {
       color: '#3df0ff',
       def: 0.5,
-      tip: `CUTOFF: aperto = aura grande ma danno diluito; chiuso = aura piccola e concentrata. Raggio ${radius.toFixed(1)}, danno x${cutoffDamageMult(s.filter.cutoff).toFixed(2)}.`,
+      tip: `CUTOFF: chiuso = i bassi arrivano lontano ma colpiscono piano; aperto = aura stretta e intensa. Raggio ${radius.toFixed(1)}, danno x${cutoffDamageMult(s.filter.cutoff).toFixed(2)}.`,
       pending: s.filter.cutoff !== L.filter.cutoff,
     });
     this.gui.label('CUTOFF', x + 30, y + 47);
@@ -336,7 +343,7 @@ export class SynthPanel {
     drawText(ctx, `RAGGIO ${radius.toFixed(1)}`, x + 11, y + 58, VFD_ON, FONT_SMALL);
     drawText(ctx, `DANNO  X${cutoffDamageMult(s.filter.cutoff).toFixed(2)}`, x + 11, y + 65, VFD_ON, FONT_SMALL);
     // mini barra del raggio
-    const rw = Math.round(cutoffRadiusMult(s.filter.cutoff) * 22);
+    const rw = Math.round(cutoffRadiusMult(s.filter.cutoff) * 16);
     rect(ctx, x + 80, y + 63, rw, 2, '#3df0ff');
   }
 

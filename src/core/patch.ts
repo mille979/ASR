@@ -178,10 +178,14 @@ export function computeMix(p: Patch, bpm: number, headroom: number): MixInfo {
   return { osc, drums, arp, total, headroom, gain, avgEnv };
 }
 
-/** Raggio e moltiplicatore danno derivati dal cutoff */
+/**
+ * Il cutoff regola il rapporto intensita/distanza a energia costante:
+ * chiuso (bassi) = l'aura arriva lontano ma colpisce piano; aperto (alti) = stretta e intensa.
+ * raggio x danno resta costante: da x1.41 di raggio e x0.71 di danno (cutoff 0) a x0.71 e x1.41 (cutoff 1).
+ */
 export function cutoffRadiusMult(c: number) {
-  return 0.65 + 0.7 * c;
+  return Math.pow(Math.SQRT2, 1 - 2 * c);
 }
 export function cutoffDamageMult(c: number) {
-  return 1.4 - 0.65 * c;
+  return 1 / cutoffRadiusMult(c);
 }

@@ -7,6 +7,13 @@ import { Gui } from './gui';
 
 const BODY_CACHE = new Map<string, HTMLCanvasElement>();
 
+export interface CharPick {
+  index: number;
+  names: string[];
+  frames: HTMLCanvasElement[];
+  onPick: (i: number) => void;
+}
+
 /** Metallo spazzolato orizzontale */
 function brushed(ctx: Ctx, x: number, y: number, w: number, h: number, base: string, seed = 1) {
   rect(ctx, x, y, w, h, base);
@@ -178,9 +185,17 @@ export class TitleDeck {
   private pressFlash = 0;
   private cueFlash = 0;
   private spin = 0;
+  private pick: CharPick = { index: 0, names: ['DJ MIKO'], frames: [], onPick: () => {} };
 
-  draw(ctx: Ctx, gui: Gui, cw: number, ch: number, t: number, dt: number, best: number, onPlay: () => void, onCue: () => void) {
+  /** centro del jog nelle coordinate del canvas (per la transizione verso il gioco) */
+  jogCenter(cw: number, ch: number) {
     const G = geometry(cw, ch);
+    return { x: G.jx, y: G.jy, r: G.jr };
+  }
+
+  draw(ctx: Ctx, gui: Gui, cw: number, ch: number, t: number, dt: number, best: number, onPlay: () => void, onCue: () => void, pick: CharPick) {
+    const G = geometry(cw, ch);
+    this.pick = pick;
     ctx.drawImage(deckBody(G), G.x, G.y);
     this.spin += dt * (1.6 + this.hoverT * 3);
     this.pressFlash = Math.max(0, this.pressFlash - dt * 3);
@@ -191,7 +206,7 @@ export class TitleDeck {
     this.display(ctx, G, t, beat, best);
     this.jog(ctx, G, t, beatPulse);
     this.fader(ctx, G);
-    this.smallButtons(ctx, G, t, beatPulse);
+    this.smallButtons(ctx, gui, G, t, beatPulse);
 
     // ---- CUE (arancione, lampeggia come su un deck in pausa)
     const cue = gui.area('cue', G.cueX - G.cueR - 2, G.cueY - G.cueR - 2, G.cueR * 2 + 4, G.cueR * 2 + 4, '');
@@ -265,7 +280,7 @@ export class TitleDeck {
     // titolo traccia
     drawText(ctx, '♪', x + 4, y + 4, '#3df0ff', FONT_BIG);
     drawText(ctx, 'ASR', x + 14, y + 4, '#ffffff', FONT_BIG);
-    drawText(ctx, 'NOISE WAVES MIX', x + 36, y + 5, '#3a6a8a', FONT_SMALL);
+    drawText(ctx, this.pick.names[this.pick.index] ?? '', x + 36, y + 5, '#ff8ac0', FONT_SMALL);
     // BPM e tempo
     drawText(ctx, 'BPM', x + w - 46, y + 4, '#ffb020', FONT_SMALL);
     drawText(ctx, '140.0', x + w - 4, y + 11, '#ffb020', FONT_BIG, { align: 'right' });
@@ -328,10 +343,9 @@ export class TitleDeck {
     const a = this.spin * 2.4;
     line(ctx, jx, jy, jx + Math.cos(a) * (cr - 1), jy + Math.sin(a) * (cr - 1), '#ffffff');
     ring(ctx, jx, jy, cr, '#3df0ff', 1);
-    // il ciuffo emo al centro del jog
-    const emo = art().emo.down[0];
-    const s = cr * 2 > emo.height * 1.6 ? 1 : 0;
-    if (s) ctx.drawImage(emo, Math.round(jx - emo.width / 2), Math.round(jy - emo.height / 2 + 1));
+    // il personaggio scelto al centro del jog
+    const emo = this.pick.frames[this.pick.index] ?? art().emo.down[0];
+    if (cr * 2 >= emo.height + 6) ctx.drawImage(emo, Math.round(jx - emo.width / 2), Math.round(jy - emo.height / 2 + 1));
     else drawText(ctx, 'ASR', jx, jy - 3, '#ff2e88', FONT_BIG, { align: 'center' });
     void t;
   }
@@ -347,7 +361,7 @@ export class TitleDeck {
     drawText(ctx, '+-8', fx, G.faderY1 + 3, '#1d1c22', FONT_SMALL, { align: 'center' });
   }
 
-  private smallButtons(ctx: Ctx, G: DeckGeo, t: number, beatPulse: number) {
+  private smallButtons(ctx: Ctx, gui: Gui, G: DeckGeo, t: number, beatPulse: number) {
     const y = G.y + 14 + Math.round(G.h * 0.2) + 6;
     const labels = ['SYNC', 'MASTER', 'LOOP', 'SLIP'];
     const lit = [beatPulse > 0.5, true, false, false];
@@ -359,15 +373,22 @@ export class TitleDeck {
       rect(ctx, x + 1, y + 1, bw - 8, 1, lit[i] ? (i === 0 ? '#ff8a1f' : '#3df0ff') : '#3a3944');
       drawText(ctx, l, x + (bw - 6) / 2, y + 3, lit[i] ? '#ffffff' : '#9aa0b4', FONT_SMALL, { align: 'center' });
     });
-    // hot cue A-D
+    // hot cue A-D: scelgono il personaggio
     const cy = y + 13;
-    const cols = ['#ff2e88', '#3df0ff', '#a6ff3d', '#ffe23d'];
+    const cols = ['#ff2e88', '#ff5fd0', '#ff6a3d', '#ffe23d'];
+    const pk = this.pick;
     for (let i = 0; i < 4; i++) {
       const x = G.x + 20 + i * bw;
-      const on = Math.floor(t * 4 + i) % 4 === 0;
+      const avail = i < pk.names.length;
+      const sel = i === pk.index;
+      const a = gui.area('cue-' + i, x, cy, bw - 6, 7, '');
+      if (a.clicked && avail && !sel) pk.onPick(i);
+      const blink = !avail && Math.floor(t * 4 + i) % 4 === 0;
       rect(ctx, x, cy + 1, bw - 6, 7, '#0b0a0e');
-      rect(ctx, x, cy, bw - 6, 7, on ? shade(cols[i], -0.2) : shade(cols[i], -0.7));
-      drawText(ctx, 'ABCD'[i], x + 3, cy + 1, '#ffffff', FONT_SMALL);
+      rect(ctx, x, cy + (a.held ? 1 : 0), bw - 6, 7, sel ? cols[i] : avail ? shade(cols[i], a.hover ? -0.35 : -0.62) : blink ? '#3a3944' : '#26252c');
+      const label = avail ? pk.names[i].replace('DJ ', '') : '?';
+      drawText(ctx, 'ABCD'[i], x + 2, cy + 1 + (a.held ? 1 : 0), sel ? '#0b0a0e' : '#ffffff', FONT_SMALL);
+      drawText(ctx, label, x + bw - 9, cy + 1 + (a.held ? 1 : 0), sel ? '#0b0a0e' : avail ? '#ffffff' : '#5a5866', FONT_SMALL, { align: 'right' });
     }
     strokeRect(ctx, G.x + 16, y - 3, G.w - 32, 26, 'rgba(0,0,0,0.25)');
   }

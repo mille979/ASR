@@ -2,7 +2,7 @@ import { AudioEngine } from '../audio/audio';
 import { StepEvent, Transport } from '../audio/transport';
 import { SectionId } from '../audio/arranger';
 import {
-  ARENA, ARP_DMG, AURA_BASE_RADIUS, AURA_DPS, BOOTH_POS, CONSOLES, CONSOLE_HP, DOCK_RADIUS, DrumInst, ENEMIES, EnemyDef, EnemyKind,
+  ARENA, ARP_DMG, KEYTAR_DMG, KEYTAR_RANGE, KEYTAR_SPEED, AURA_BASE_RADIUS, AURA_DPS, BOOTH_POS, CONSOLES, CONSOLE_HP, DOCK_RADIUS, DrumInst, ENEMIES, EnemyDef, EnemyKind,
   GENRES, HYPE_BASE, KO_BARS, LFO_STEPS, LOOP_BY_ID, LOOT_LIFE_BARS, OTHER_MULT, PLAYER_HP, PLAYER_SPEED, PUNCH_DPS, REPAIR_COST,
   REPAIR_HP, RESO_DPS, RING, SHOP_POOL, SPEAKERS, SPEAKER_POS, ShopItem, WAVES as WAVE_LIST, WAVE_COLOR, WAVE_NAME, WEAK_MULT, Wave,
   speakerStats,
@@ -11,7 +11,8 @@ import {
   MixInfo, Patch, clonePatch, computeMix, currentLoopId, cutoffDamageMult, cutoffRadiusMult, defaultPatch, patchEquals, sanitizePatch,
 } from '../core/patch';
 import { clamp, dist2, easeOutCubic, lerp, pick, rand, shuffle, storageGet, storageSet } from '../core/util';
-import { consoleFrames, consolePumpFrame, speakerFrames } from '../gfx/gear';
+import { CONSOLE_JOG_PX, consoleFrames, consolePumpFrame, speakerFrames } from '../gfx/gear';
+import { CHAR_IDS, CharId } from '../gfx/characters';
 import { art } from '../gfx/sprites';
 import { Input, KeyEv } from '../input';
 import { WSprite, World } from '../world/world';
@@ -87,6 +88,17 @@ interface Ring {
   hit: Set<Enemy>;
   mesh: ReturnType<World['ring']>;
   big: boolean;
+}
+
+interface Shot {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vz: number;
+  life: number;
+  dmg: number;
+  wave: Wave;
 }
 
 interface Bolt {
@@ -193,6 +205,13 @@ export class Game {
   enemies: Enemy[] = [];
   rings: Ring[] = [];
   bolts: Bolt[] = [];
+  shots: Shot[] = [];
+  keytarT = 0;
+  aimX = 0;
+  aimZ = 0;
+  /** il mouse e sopra un pulsante dell'HUD: niente keytar */
+  uiBlock = false;
+  keytarSprite!: WSprite;
   loot: Loot[] = [];
   banners: Banner[] = [];
   texts: FloatText[] = [];
@@ -243,6 +262,10 @@ export class Game {
   shopMsg = '';
   tutorial = { synth: false, preset: false, dock: false };
   debug = false;
+  charId: CharId = (() => {
+    const c = storageGet<string>('asr_char', 'miko');
+    return (CHAR_IDS as string[]).includes(c) ? (c as CharId) : 'miko';
+  })();
   onPhaseChange: (p: Phase) => void = () => {};
 
   constructor(eng: AudioEngine, world: World, input: Input) {
@@ -259,8 +282,10 @@ export class Game {
   // ================================================================ setup
   private buildStatic() {
     const A = art();
-    this.playerSprite = new WSprite(this.world, A.emo.down[0], 1.0);
+    this.playerSprite = new WSprite(this.world, A.chars[this.charId].down[0], 1.0);
     this.playerSprite.setPos(this.px, this.pz);
+    this.keytarSprite = new WSprite(this.world, A.keytar.down, 0);
+    this.keytarSprite.visible = false;
     this.consoleVis = this.makeGear(consoleFrames(1), consolePumpFrame(1), 0, 0.55);
     this.speakers = SPEAKER_POS.map((p) => this.makeGear(speakerFrames(1), null, p.x, p.z));
     const propDefs: [keyof ReturnType<typeof art>['props'], number, number][] = [
@@ -283,6 +308,14 @@ export class Game {
       s.setPos(x, z);
       this.props.push(s);
     }
+  }
+
+  setChar(id: CharId) {
+    if (id === this.charId) return;
+    this.charId = id;
+    storageSet('asr_char', id);
+    this.playerSprite.setFrame(art().chars[id].down[0]);
+    this.eng.sfxSelect();
   }
 
   private makeGear(frames: HTMLCanvasElement[], pump: HTMLCanvasElement | null, x: number, z: number): GearVis {
@@ -345,11 +378,21 @@ export class Game {
     this.tr.stop();
     this.tr.start();
     this.bar = -1;
+    this.now = this.eng.now - this.eng.latency;
+    this.startIntroCine();
     this.nextFillBar = 14;
     this.setPhase('playing');
     this.run.wave = 0;
     this.startWave(1, 2);
-    this.banner('ASR', 'ATTACK · SUSTAIN · RELEASE', '#ff2e88', 3, true);
+    this.timed.push({ time: this.now + 2.5, fn: () => this.banner('ASR', 'ATTACK · SUSTAIN · RELEASE', '#ff2e88', 3, true) });
+  }
+
+  /** carrellata: dal jog sinistro della console fino all'inquadratura di gioco */
+  startIntroCine() {
+    const f = this.consoleVis.frames[0];
+    const dx = (CONSOLE_JOG_PX.x + 1 + 0.5 - f.width / 2) / 16;
+    const dy = (f.height - 1 - (CONSOLE_JOG_PX.y + 1)) / 16;
+    this.world.startCine(this.consoleVis.x, this.consoleVis.z, dx, dy, 1.6, 88.5, 2.8);
   }
 
   private setGearInstant() {
@@ -375,6 +418,7 @@ export class Game {
     this.enemies = [];
     this.rings = [];
     this.bolts = [];
+    this.shots = [];
     this.loot = [];
     this.pendingSpawns = [];
     this.timed = [];
@@ -843,6 +887,7 @@ export class Game {
     if (ev.gateOn) this.punch(ev.gatePeriod > 0 ? ev.gatePeriod : ev.stepDur * 16);
     for (const pk of ev.lfoPeaks) this.timed.push({ time: pk, fn: () => this.lfoHit() });
     if (ev.arp) this.fireBolt(ev.arp.note);
+    if (ev.keytar) this.fireKeytar();
     if (ev.buildBar === 0 && ev.sib === 0) {
       this.qte = { kind: 'drop', stage: 'input', seq: this.makeSeq(4), idx: 0, target: ev.time + ev.stepDur * 32, targetBar: ev.bar + 2, start: this.now, result: '', resultT: 0, pressed: false, wrongT: 0 };
       this.banner('BUILD-UP!', 'digita la sequenza, poi SPAZIO sul DROP', '#ffe23d', 2);
@@ -1248,6 +1293,59 @@ export class Game {
     this.bolts.length = n;
   }
 
+  // ================================================================ keytar
+  canKeytar() {
+    return (this.phase === 'playing' || this.phase === 'intermission') && !this.isKO && !this.synthOpen && !this.shopOpen && !this.world.cine && !this.paused && !this.uiBlock;
+  }
+
+  private fireKeytar() {
+    if (!this.canKeytar()) return;
+    const dx = this.aimX - this.px;
+    const dz = this.aimZ - this.pz;
+    const d = Math.hypot(dx, dz) || 1;
+    const wave = this.live.osc1.wave;
+    const ox = this.px + (dx / d) * 0.45;
+    const oz = this.pz + (dz / d) * 0.45;
+    this.shots.push({
+      x: ox,
+      y: 0.55,
+      z: oz,
+      vx: (dx / d) * KEYTAR_SPEED,
+      vz: (dz / d) * KEYTAR_SPEED,
+      life: KEYTAR_RANGE / KEYTAR_SPEED,
+      dmg: KEYTAR_DMG * this.globalMult() * this.run.auraMult,
+      wave,
+    });
+    this.keytarT = 0.9;
+    this.world.burst(ox, 0.55, oz, WAVE_COLOR[wave], 4, 2.5, 2, 0.18, 0);
+  }
+
+  private updateShots(dt: number) {
+    let n = 0;
+    for (const sh of this.shots) {
+      sh.life -= dt;
+      sh.x += sh.vx * dt;
+      sh.z += sh.vz * dt;
+      let hit: Enemy | null = null;
+      for (const e of this.enemies) {
+        if (Math.hypot(e.x - sh.x, e.z - sh.z) < e.def.radius + 0.28) {
+          hit = e;
+          break;
+        }
+      }
+      const col = WAVE_COLOR[sh.wave];
+      if (hit) {
+        this.damage(hit, sh.dmg * this.typeMult(sh.wave, hit) * this.armor(sh.wave, hit), col);
+        this.world.burst(sh.x, sh.y, sh.z, col, 6, 3, 2, 0.25, 2);
+        continue;
+      }
+      this.world.spark(sh.x, sh.y, sh.z, 0, 0, 0, col, 0.14, 3);
+      this.world.spark(sh.x - sh.vx * 0.02, sh.y, sh.z - sh.vz * 0.02, 0, 0, 0, '#ffffff', 0.08, 2);
+      if (sh.life > 0 && Math.abs(sh.x) < ARENA.halfW && Math.abs(sh.z) < ARENA.halfH) this.shots[n++] = sh;
+    }
+    this.shots.length = n;
+  }
+
   damage(e: Enemy, amount: number, color: string | null, continuous = false) {
     if (e.dead || amount <= 0) return;
     e.hp -= amount;
@@ -1503,11 +1601,13 @@ export class Game {
     this.pInv -= dt;
     let [ax, az] = this.input.axis();
     const qteLock = this.qte && this.qte.stage === 'input' && this.docked;
-    if (this.isKO || this.synthOpen || qteLock || this.shopOpen || this.phase === 'gameover' || this.phase === 'victory') {
+    if (this.isKO || this.synthOpen || qteLock || this.shopOpen || this.world.cine || this.phase === 'gameover' || this.phase === 'victory') {
       ax = 0;
       az = 0;
     }
-    const speed = PLAYER_SPEED * this.run.speedMult;
+    this.keytarT = Math.max(0, this.keytarT - dt);
+    const playing = this.keytarT > 0 && this.input.mouseDown;
+    const speed = PLAYER_SPEED * this.run.speedMult * (playing ? 0.85 : 1);
     this.pMoving = ax !== 0 || az !== 0;
     if (this.pMoving) {
       this.px += ax * speed * dt;
@@ -1516,6 +1616,13 @@ export class Game {
       else this.pdir = az > 0 ? 'down' : 'up';
       this.pFrameT += dt * 9;
     } else this.pFrameT = 0;
+    // mentre suona la keytar guarda verso il mirino
+    if (playing) {
+      const dx = this.aimX - this.px;
+      const dz = this.aimZ - this.pz;
+      if (Math.abs(dx) > Math.abs(dz)) this.pdir = dx > 0 ? 'right' : 'left';
+      else this.pdir = dz > 0 ? 'down' : 'up';
+    }
     // collisioni
     this.px = clamp(this.px, -ARENA.halfW + 0.5, ARENA.halfW - 0.5);
     this.pz = clamp(this.pz, -ARENA.halfH + 0.5, ARENA.halfH - 0.6);
@@ -1538,7 +1645,7 @@ export class Game {
         this.pz = s.z - 0.1 + (dz / d) * 0.75;
       }
     }
-    const frames = A.emo[this.isKO ? 'down' : this.pdir];
+    const frames = A.chars[this.charId][this.isKO ? 'down' : this.pdir];
     const fi = this.pMoving ? Math.floor(this.pFrameT) % 4 : 0;
     this.playerSprite.setFrame(frames[fi]);
     const blink = this.pInv > 0 && Math.floor(this.pInv * 12) % 2 === 0;
@@ -1548,7 +1655,18 @@ export class Game {
     const bang = this.docked && !this.pMoving ? Math.pow(1 - beatPhase, 3) * -0.06 : 0;
     this.playerSprite.setPos(this.px, this.pz, this.isKO ? 0 : bang);
     if (this.isKO) this.playerSprite.visible = Math.floor(this.now * 4) % 2 === 0;
-    if (this.docked && !this.tutorial.dock && this.phase !== 'title') {
+    // keytar a tracolla
+    const kt = this.keytarSprite;
+    kt.visible = this.keytarT > 0 && !this.isKO && this.playerSprite.visible;
+    if (kt.visible) {
+      const kd = this.pdir;
+      kt.setFrame(A.keytar[kd]);
+      const ox = kd === 'right' ? 0.32 : kd === 'left' ? -0.32 : 0.04;
+      kt.sortBias = kd === 'up' ? -0.04 : 0.04;
+      const hop = Math.pow(1 - beatPhase, 4) * 0.04;
+      kt.setPos(this.px + ox, this.pz + (kd === 'up' ? -0.02 : 0.02), (kd === 'up' ? 0.62 : 0.42) + hop);
+    }
+    if (this.docked && !this.tutorial.dock && this.phase !== 'title' && !this.world.cine) {
       this.tutorial.dock = true;
       this.banner('SEI ALLA CONSOLE', 'TAB apre il synth · 1-0 carica preset · SHIFT+1-0 salva', '#3df0ff', 4);
     }
@@ -1643,6 +1761,14 @@ export class Game {
     this.handleKeys(keys);
     if (this.paused) return;
     this.now = this.eng.now - this.eng.latency;
+    // mirino della keytar: punto del pavimento sotto il mouse
+    const [gx, gz] = this.world.toGround(this.input.mouseX, this.input.mouseY);
+    if (isFinite(gx) && isFinite(gz)) {
+      this.aimX = gx;
+      this.aimZ = gz;
+    }
+    this.tr.keytar = this.input.mouseDown && this.canKeytar();
+    this.tr.keytarWave = this.live.osc1.wave;
     // l'arrangiamento segue la partita: break nel backstage, tema del boss, strati in base all'intensita
     this.tr.mode = this.phase === 'intermission' || this.phase === 'victory' ? 'calm' : this.enemies.some((e) => e.def.boss) ? 'boss' : 'fight';
     this.tr.intensity = clamp(this.enemies.length / 40, 0, 1);
@@ -1671,6 +1797,7 @@ export class Game {
       this.updateEnemies(dt);
       this.updateRings(dt);
       this.updateBolts(dt);
+      this.updateShots(dt);
       this.updateLoot(dt);
       this.updateQte(dt);
     }
@@ -1680,7 +1807,7 @@ export class Game {
     }
     if (this.synthOpen && !this.docked) this.synthOpen = false;
     // schede nuovo nemico
-    if (!this.introCard && this.introQueue.length && this.bar >= this.waveStartBar - 1) {
+    if (!this.introCard && this.introQueue.length && this.bar >= this.waveStartBar - 1 && !this.world.cine) {
       const k = this.introQueue.shift()!;
       this.seenIntro.add(k);
       this.introCard = { kind: k, t: 0 };
@@ -1715,7 +1842,7 @@ export class Game {
   private titleIdle(dt: number) {
     this.world.aura.visible = true;
     this.now = Math.max(0, this.now) + dt;
-    this.playerSprite.setFrame(art().emo.down[0]);
+    this.playerSprite.setFrame(art().chars[this.charId].down[0]);
     this.playerSprite.setPos(this.px, this.pz, Math.abs(Math.sin(this.now * 4)) * -0.04);
     for (const s of this.speakers) s.sprite.setFrame(s.frames[Math.abs(Math.floor(this.now * 4)) % 2]);
     this.consoleVis.sprite.setFrame(this.consoleVis.frames[Math.abs(Math.floor(this.now * 2)) % 4]);

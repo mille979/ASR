@@ -10,6 +10,7 @@ import { Enemy, Game, KEY_LABEL } from '../game/game';
 import { Gui } from './gui';
 import { SECTIONS } from '../audio/arranger';
 import { TitleDeck } from './titleDeck';
+import { CHAR_IDS, LOOKS } from '../gfx/characters';
 
 export class Hud {
   gui: Gui;
@@ -21,12 +22,20 @@ export class Hud {
   private gearIcons = new Map<string, HTMLCanvasElement>();
   private deck = new TitleDeck();
   private lastDt = 0.016;
+  /** istantanea del menu che si tuffa nel jog quando premi PLAY */
+  private snap: HTMLCanvasElement | null = null;
+  private snapT = 0;
+  private snapJog = { x: 0, y: 0 };
   onStart: () => void = () => {};
 
   constructor(canvas: HTMLCanvasElement, game: Game) {
     this.gui = new Gui(canvas);
     this.gui.captureWheel = false;
     this.game = game;
+    this.gui.sound = (k) => {
+      if (k === 'hover') game.eng.sfxHover();
+      else if (k === 'click') game.eng.sfxClick();
+    };
     this.resize();
   }
 
@@ -69,6 +78,9 @@ export class Hud {
       gui.end();
       return;
     }
+    // durante la carrellata iniziale l'HUD compare solo alla fine
+    const cineA = g.world.cine ? clamp((g.world.cineProgress - 0.72) / 0.28, 0, 1) : 1;
+    ctx.globalAlpha = cineA;
     this.worldOverlays(ctx);
     this.topBar(ctx);
     this.upcoming(ctx);
@@ -93,6 +105,8 @@ export class Hud {
       ctx.fillStyle = `rgba(255,255,255,${Math.min(0.8, g.flashScreen)})`;
       ctx.fillRect(0, 0, this.w, this.h);
     }
+    ctx.globalAlpha = 1;
+    this.drawSnap(ctx, dt);
     gui.end();
   }
 
@@ -296,8 +310,8 @@ export class Hud {
     // suggerimento
     let hint = '';
     if (g.isKO) hint = 'K.O. - RIPRENDI FIATO...';
-    else if (g.docked) hint = g.dropReady ? 'SPAZIO = DROP · TAB = SYNTH · 1-0 PRESET' : 'TAB = SYNTH · 1-0 CARICA · SHIFT+1-0 SALVA';
-    else hint = g.run.has('wireless') ? 'WASD MUOVI · 1-0 PRESET (WIRELESS)' : 'WASD MUOVI · TORNA ALLA CONSOLE PER PROGRAMMARE';
+    else if (g.docked) hint = g.dropReady ? 'SPAZIO = DROP · TAB = SYNTH · MOUSE = KEYTAR' : 'TAB = SYNTH · 1-0 PRESET · MOUSE = KEYTAR';
+    else hint = g.run.has('wireless') ? 'WASD MUOVI · MOUSE = KEYTAR · 1-0 PRESET' : 'WASD MUOVI · MOUSE = KEYTAR · TORNA ALLA CONSOLE PER IL SYNTH';
     drawText(ctx, hint, this.w / 2, py0 - 8, g.docked ? '#3df0ff' : '#9aa0b4', FONT_SMALL, { align: 'center', shadow: '#000' });
     drawText(ctx, 'ROTELLA = ZOOM', this.w - 4, this.h - 8, '#4a4856', FONT_SMALL, { align: 'right' });
   }
@@ -610,6 +624,7 @@ export class Hud {
     rect(ctx, x, y + (a.held ? 1 : 0), w, h - 1, a.hover ? shade(col, -0.35) : shade(col, -0.65));
     rect(ctx, x, y + (a.held ? 1 : 0), w, 1, col);
     drawText(ctx, label, x + w / 2, y + Math.round(h / 2) - 2 + (a.held ? 1 : 0), '#ffffff', FONT_SMALL, { align: 'center' });
+    if (a.clicked) this.gui.sound('click');
     return a.clicked;
   }
 
@@ -625,20 +640,38 @@ export class Hud {
         return 0;
       }
     })();
-    this.deck.draw(ctx, this.gui, this.w, this.h, t, this.lastDt, best, () => this.onStart(), () => {
-      const eng = g.eng;
-      eng.resume();
-      const at = eng.now + 0.02;
-      eng.drum('kick', at, 'bass', 53, 1);
-      eng.drum('sub808', at, 'bass', 53, 1);
-    });
+    const A = art();
+    const pick = {
+      index: Math.max(0, CHAR_IDS.indexOf(g.charId)),
+      names: CHAR_IDS.map((id) => LOOKS[id].name),
+      frames: CHAR_IDS.map((id) => A.chars[id].down[0]),
+      onPick: (i: number) => g.setChar(CHAR_IDS[i]),
+    };
+    this.deck.draw(
+      ctx,
+      this.gui,
+      this.w,
+      this.h,
+      t,
+      this.lastDt,
+      best,
+      () => this.onStart(),
+      () => {
+        const eng = g.eng;
+        eng.resume();
+        const at = eng.now + 0.02;
+        eng.drum('kick', at, 'bass', 53, 1);
+        eng.drum('sub808', at, 'bass', 53, 1);
+      },
+      pick,
+    );
     const deckW = Math.round(Math.min(this.h - 16, 250) * 0.86);
     const side = Math.floor((this.w - deckW) / 2);
     // comandi a sinistra
     if (side >= 118) {
       const bx = Math.max(4, side - 124);
       const by = Math.round(this.h / 2 - 50);
-      this.box(ctx, bx, by, 118, 100, '#ff2e88');
+      this.box(ctx, bx, by, 118, 110, '#ff2e88');
       drawText(ctx, 'COMANDI', bx + 59, by + 4, '#ff2e88', FONT_SMALL, { align: 'center' });
       const lines: [string, string][] = [
         ['WASD', 'MUOVI / SEQUENZE'],
@@ -646,6 +679,7 @@ export class Hud {
         ['1-0', 'CARICA PRESET'],
         ['SHIFT+1-0', 'SALVA PRESET'],
         ['SPAZIO', 'BEAT / DROP'],
+        ['MOUSE', 'KEYTAR (TIENI PREMUTO)'],
         ['ROTELLA', 'ZOOM E INCLINAZIONE'],
         ['ESC', 'PAUSA'],
         ['M', 'MUTO'],
@@ -655,16 +689,61 @@ export class Hud {
         drawText(ctx, d, bx + 113, by + 14 + i * 10, '#c9ccd8', FONT_SMALL, { align: 'right' });
       });
     }
-    // il compositore emo a destra
+    // il personaggio scelto a destra
     if (side >= 90) {
-      const emo = art().emo.down[0];
+      const look = LOOKS[g.charId];
+      const frames = A.chars[g.charId].down;
+      const emo = frames[0];
       const es = side >= 130 ? 4 : 3;
       const ex = Math.round(this.w - side / 2 - (emo.width * es) / 2);
-      const ey = Math.round(this.h / 2 - (emo.height * es) / 2 + Math.abs(Math.sin(t * 7.33)) * -2);
+      const ey = Math.round(this.h / 2 - (emo.height * es) / 2 - 8 + Math.abs(Math.sin(t * 7.33)) * -2);
       ctx.drawImage(emo, ex, ey, emo.width * es, emo.height * es);
-      drawText(ctx, 'IL COMPOSITORE', ex + (emo.width * es) / 2, ey + emo.height * es + 4, '#9aa0b4', FONT_SMALL, { align: 'center' });
+      const cx2 = ex + (emo.width * es) / 2;
+      drawText(ctx, look.name, cx2, ey + emo.height * es + 4, '#ffffff', FONT_BIG, { align: 'center', shadow: '#000' });
+      drawText(ctx, look.tag, cx2, ey + emo.height * es + 14, '#ff8ac0', FONT_SMALL, { align: 'center' });
+      const sel = Math.max(0, CHAR_IDS.indexOf(g.charId));
+      const prev = this.button(ctx, 'ch-prev', Math.round(cx2 - 44), ey + emo.height * es + 22, 14, 11, '◀', '#ff2e88');
+      const next = this.button(ctx, 'ch-next', Math.round(cx2 + 30), ey + emo.height * es + 22, 14, 11, '▶', '#ff2e88');
+      drawText(ctx, `${sel + 1}/${CHAR_IDS.length}`, cx2, ey + emo.height * es + 25, '#9aa0b4', FONT_SMALL, { align: 'center' });
+      if (prev) g.setChar(CHAR_IDS[(sel + CHAR_IDS.length - 1) % CHAR_IDS.length]);
+      if (next) g.setChar(CHAR_IDS[(sel + 1) % CHAR_IDS.length]);
     }
-    drawText(ctx, 'PREMI PLAY (O SPAZIO) PER INIZIARE', this.w / 2, this.h - 7, Math.floor(t * 2.5) % 2 === 0 ? '#3df07a' : '#6a6878', FONT_SMALL, { align: 'center', shadow: '#000' });
+    drawText(ctx, 'HOT CUE A B C (O 1-3) = PERSONAGGIO · PLAY (O SPAZIO) = VIA', this.w / 2, this.h - 7, Math.floor(t * 2.5) % 2 === 0 ? '#3df07a' : '#6a6878', FONT_SMALL, { align: 'center', shadow: '#000' });
+  }
+
+  /** fotografa il menu: verra fatto zoomare dentro il jog mentre la camera arretra dal piatto della console */
+  beginTitleOut() {
+    const c = document.createElement('canvas');
+    c.width = this.gui.canvas.width;
+    c.height = this.gui.canvas.height;
+    const cx = c.getContext('2d')!;
+    cx.fillStyle = '#07060b';
+    cx.fillRect(0, 0, c.width, c.height);
+    cx.drawImage(this.gui.canvas, 0, 0);
+    this.snap = c;
+    this.snapT = 0;
+    this.snapJog = this.deck.jogCenter(this.w, this.h);
+  }
+
+  private drawSnap(ctx: Ctx, dt: number) {
+    if (!this.snap) return;
+    this.snapT += dt;
+    const dur = 0.6;
+    const u = clamp(this.snapT / dur, 0, 1);
+    if (u >= 1) {
+      this.snap = null;
+      return;
+    }
+    const s = 1 + 6 * u * u;
+    const { x, y } = this.snapJog;
+    ctx.save();
+    ctx.globalAlpha = 1 - u * u;
+    ctx.imageSmoothingEnabled = false;
+    ctx.translate(x, y);
+    ctx.scale(s, s);
+    ctx.translate(-x, -y);
+    ctx.drawImage(this.snap, 0, 0);
+    ctx.restore();
   }
 
   private stats(ctx: Ctx, cx: number, y: number) {

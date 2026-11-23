@@ -141,6 +141,8 @@ export class World {
   private pools: { mesh: THREE.Mesh; base: number }[] = [];
   time = 0;
   beatPulse = 0;
+  /** carrellata cinematografica: parte dal piatto della console e torna all'inquadratura di gioco */
+  cine: { t: number; dur: number; baseX: number; baseZ: number; dx: number; dy: number; fromDist: number; fromPitch: number } | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -148,7 +150,7 @@ export class World {
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.renderer.setPixelRatio(1);
     this.renderer.setClearColor(0x07060b, 1);
-    this.camera = new THREE.PerspectiveCamera(30, 16 / 9, 0.5, 300);
+    this.camera = new THREE.PerspectiveCamera(30, 16 / 9, 0.1, 300);
     this.shadowMat = new THREE.MeshBasicMaterial({ map: this.tex(art().shadow), transparent: true, depthWrite: false, depthTest: false });
 
     this.buildEnvironment();
@@ -469,8 +471,9 @@ export class World {
     this.time += dt;
     this.zoom = lerp(this.zoom, this.zoomTarget, 1 - Math.pow(0.0001, dt));
     const z = this.zoom;
-    const dist = lerp(50, 13, z);
-    const pitch = THREE.MathUtils.degToRad(lerp(88.5, 48, Math.pow(z, 1.25)));
+    let dist = lerp(50, 13, z);
+    // l'inclinazione parte subito: bastano pochi scatti di rotella per la prospettiva
+    let pitchDeg = lerp(87, 48, Math.pow(z, 0.55));
     const k = 1 - Math.pow(0.002, dt);
     // non far uscire troppo la camera dall'arena
     const fx = clamp(focusX, -ARENA.halfW + 6, ARENA.halfW - 6);
@@ -484,10 +487,32 @@ export class World {
       sz = rand(-1, 1) * this.shakeAmt;
       this.shakeAmt *= Math.pow(0.004, dt);
     }
-    const tx = this.target.x + sx;
-    const tz = this.target.z + sz;
-    this.camera.position.set(tx, Math.sin(pitch) * dist, tz + Math.cos(pitch) * dist);
-    this.camera.lookAt(tx, 0, tz);
+    let tx = this.target.x + sx;
+    let tz = this.target.z + sz;
+    let ty = 0;
+    if (this.cine) {
+      const c = this.cine;
+      c.t += dt;
+      const u = clamp(c.t / c.dur, 0, 1);
+      // parte lenta, accelera, atterra morbida
+      const e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+      pitchDeg = lerp(c.fromPitch, pitchDeg, Math.pow(e, 1.4));
+      const pr = THREE.MathUtils.degToRad(pitchDeg);
+      // il piatto sta su uno sprite billboard: si sposta lungo l'asse "su" della camera
+      const jx = c.baseX + c.dx;
+      const jy = c.dy * Math.cos(pr);
+      const jz = c.baseZ - c.dy * Math.sin(pr);
+      dist = Math.exp(lerp(Math.log(c.fromDist), Math.log(dist), e));
+      tx = lerp(jx, tx, e);
+      tz = lerp(jz, tz, e);
+      ty = lerp(jy, 0, e);
+      this.target.x = fx;
+      this.target.z = fz;
+      if (u >= 1) this.cine = null;
+    }
+    const pitch = THREE.MathUtils.degToRad(pitchDeg);
+    this.camera.position.set(tx, ty + Math.sin(pitch) * dist, tz + Math.cos(pitch) * dist);
+    this.camera.lookAt(tx, ty, tz);
     this.auraMat.uniforms.uTime.value = this.time;
     this.beatPulse = beat01;
     for (const s of this.spots) {
@@ -501,6 +526,14 @@ export class World {
 
   render() {
     this.renderer.render(this.scene, this.camera);
+  }
+
+  startCine(baseX: number, baseZ: number, dx: number, dy: number, fromDist: number, fromPitch: number, dur: number) {
+    this.cine = { t: 0, dur, baseX, baseZ, dx, dy, fromDist, fromPitch };
+  }
+  /** 0..1 avanzamento della carrellata (1 = finita o assente) */
+  get cineProgress() {
+    return this.cine ? clamp(this.cine.t / this.cine.dur, 0, 1) : 1;
   }
 
   private v = new THREE.Vector3();
