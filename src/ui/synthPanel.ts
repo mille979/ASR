@@ -2,7 +2,7 @@
 import {
   CONSOLES, DRUM_ROWS, DrumInst, GATES, GATE_STEPS, GENRES, LFO_RATES, LOOPS, LOOP_BY_ID, OTHER_MULT, WAVES, WAVE_COLOR, WAVE_NAME, WAVE_TRAIT, WEAK_MULT, Wave,
 } from '../core/config';
-import { attackBeats, currentLoopId, cutoffDamageMult, cutoffRadiusMult, loopOwned, makeSegment, releaseBeats, segLevel, stepDurFor } from '../core/patch';
+import { attackBeats, currentLoopId, cutoffDamageMult, cutoffRadiusMult, loopOwned, makeSegment, panConeGain, panConeHalf, pushDamageMult, pushKnockMult, releaseBeats, segLevel, stepDurFor } from '../core/patch';
 import { clamp } from '../core/util';
 import { FONT_BIG, FONT_SMALL, drawText, wrapText } from '../gfx/font';
 import { Ctx, bayer, circle, ditherRect, line, px, rect, shade, strokeRect } from '../gfx/pixel';
@@ -321,30 +321,38 @@ export class SynthPanel {
     const L = g.live;
     const x = 352;
     const y = ROW1;
-    metalPanel(ctx, x, y, 118, 80, '#2b2934', 'FILTER', '#3df0ff');
+    metalPanel(ctx, x, y, 118, 80, '#2b2934', 'FILTER · PUSH', '#3df0ff');
     const radius = g.auraRadius(s);
-    s.filter.cutoff = this.gui.knob('flt-cut', x + 30, y + 32, 12, s.filter.cutoff, {
+    s.filter.cutoff = this.gui.knob('flt-cut', x + 22, y + 30, 11, s.filter.cutoff, {
       color: '#3df0ff',
       def: 0.5,
       tip: `CUTOFF: chiuso = i bassi arrivano lontano ma colpiscono piano; aperto = aura stretta e intensa. Raggio ${radius.toFixed(1)}, danno x${cutoffDamageMult(s.filter.cutoff).toFixed(2)}.`,
       pending: s.filter.cutoff !== L.filter.cutoff,
     });
-    this.gui.label('CUTOFF', x + 30, y + 47);
+    this.gui.label('CUTOFF', x + 22, y + 44);
     const resoOk = g.run.has('reso');
-    s.filter.reso = this.gui.knob('flt-res', x + 84, y + 32, 9, s.filter.reso, {
+    s.filter.reso = this.gui.knob('flt-res', x + 59, y + 30, 8, s.filter.reso, {
       color: '#ff2e88',
       def: 0,
       tip: resoOk ? `RESONANCE ${Math.round(s.filter.reso * 100)}%: il bordo dell'aura brucia con danno extra.` : 'RESONANCE bloccata: si compra nel negozio.',
       pending: s.filter.reso !== L.filter.reso,
       disabled: !resoOk,
     });
-    this.gui.label(resoOk ? 'RESO' : 'RESO ×', x + 84, y + 47, resoOk ? '#c9ccd8' : '#5a5866');
-    vfd(ctx, x + 8, y + 56, 102, 18);
-    drawText(ctx, `RAGGIO ${radius.toFixed(1)}`, x + 11, y + 58, VFD_ON, FONT_SMALL);
-    drawText(ctx, `DANNO  X${cutoffDamageMult(s.filter.cutoff).toFixed(2)}`, x + 11, y + 65, VFD_ON, FONT_SMALL);
-    // mini barra del raggio
-    const rw = Math.round(cutoffRadiusMult(s.filter.cutoff) * 16);
-    rect(ctx, x + 80, y + 63, rw, 2, '#3df0ff');
+    this.gui.label(resoOk ? 'RESO' : 'RESO ×', x + 59, y + 44, resoOk ? '#c9ccd8' : '#5a5866');
+    s.filter.push = this.gui.knob('flt-push', x + 94, y + 30, 8, s.filter.push, {
+      color: '#ffe23d',
+      def: 0.3,
+      tip: `PUSH ${Math.round(s.filter.push * 100)}%: quanto colpi e onde spingono indietro i nemici. Piu spinta = meno danno (x${pushDamageMult(s.filter.push).toFixed(2)}). A zero i nemici avanzano ma prendono il 20% in piu.`,
+      pending: s.filter.push !== L.filter.push,
+    });
+    this.gui.label('PUSH', x + 94, y + 44, '#ffe23d');
+    vfd(ctx, x + 8, y + 54, 102, 21);
+    drawText(ctx, `RAGGIO ${radius.toFixed(1)}`, x + 11, y + 56, VFD_ON, FONT_SMALL);
+    drawText(ctx, `DANNO  X${(cutoffDamageMult(s.filter.cutoff) * pushDamageMult(s.filter.push)).toFixed(2)}`, x + 11, y + 63, VFD_ON, FONT_SMALL);
+    drawText(ctx, `SPINTA X${pushKnockMult(s.filter.push).toFixed(1)}`, x + 11, y + 70, VFD_ON, FONT_SMALL);
+    // mini barre di raggio e spinta
+    rect(ctx, x + 72, y + 58, Math.round(cutoffRadiusMult(s.filter.cutoff) * 16), 2, '#3df0ff');
+    rect(ctx, x + 72, y + 72, Math.round(pushKnockMult(s.filter.push) * 10), 2, '#ffe23d');
   }
 
   // ------------------------------------------------------------ LFO
@@ -362,15 +370,17 @@ export class SynthPanel {
     this.gui.label('RATE ' + LFO_RATES[s.lfo.rate], x + 38, y + 43);
     s.lfo.depth = this.gui.knob('lfo-dep', x + 78, y + 30, 9, s.lfo.depth, { color: '#a24dff', def: 0.5, tip: `DEPTH ${Math.round(s.lfo.depth * 100)}%: intensita della modulazione.`, pending: s.lfo.depth !== L.lfo.depth, disabled: !s.lfo.on });
     this.gui.label('DEPTH', x + 78, y + 43);
-    const tgts: ['cut' | 'amp', string, string][] = [
-      ['cut', 'CUTOFF', 'Target CUTOFF: l\'aura respira e arriva piu lontano sui picchi (e fa WUB).'],
+    const tgts: ['cut' | 'amp' | 'pan', string, string][] = [
+      ['cut', 'CUT', 'Target CUTOFF: l\'aura respira, arriva piu lontano sui picchi (e fa WUB).'],
       ['amp', 'AMP', 'Target AMP: colpi WUB a tempo che spingono e feriscono, e libera headroom.'],
+      ['pan', 'PAN', 'Target PAN: l\'aura diventa un FASCIO che ruota a tempo (un giro per ciclo). DEPTH lo stringe: piu stretto = piu intenso, fino a x3.5.'],
     ];
     tgts.forEach(([t, name, tip], i) => {
       const lit = s.lfo.target === t;
-      if (this.gui.pad('lfo-' + t, x + 8 + i * 46, y + 53, 42, 11, lit, '#a24dff', tip, (c, px0, py0) => drawText(c, name, px0 + 21, py0 + 3, lit ? '#ffffff' : '#9aa0b4', FONT_SMALL, { align: 'center' }), { pending: lit && L.lfo.target !== t }))
+      if (this.gui.pad('lfo-' + t, x + 7 + i * 31, y + 53, 28, 11, lit, '#a24dff', tip, (c, px0, py0) => drawText(c, name, px0 + 14, py0 + 3, lit ? '#ffffff' : '#9aa0b4', FONT_SMALL, { align: 'center' }), { pending: lit && L.lfo.target !== t }))
         s.lfo.target = t;
     });
+    if (s.lfo.target === 'pan' && s.lfo.on) drawText(ctx, `FASCIO ${Math.round((panConeHalf(s.lfo.depth) * 360) / Math.PI)}° X${panConeGain(s.lfo.depth).toFixed(1)}`, x + 52, y + 66, '#c9a6ff', FONT_SMALL, { align: 'center' });
   }
 
   // ------------------------------------------------------------ DRUMS

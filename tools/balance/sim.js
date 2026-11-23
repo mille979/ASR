@@ -217,7 +217,7 @@ window.runSim = async function (opts) {
       }
       if (cur) {
         cur.minHp = Math.min(cur.minHp, game.run.consoleHp);
-        if (game.run.consoleHp < 45) {
+        if (game.run.consoleHp < 12) {
           // "morte" virtuale: contiamo e ricarichiamo per misurare le ondate successive
           cur.deaths = (cur.deaths || 0) + 1;
           cur.hp0 += game.run.consoleMax - game.run.consoleHp;

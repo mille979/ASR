@@ -52,8 +52,8 @@ Il pannello si apre dal basso ruotando in avanti come un coperchio. È in stile 
 | **OSC 1** | Forma d'onda (SINE / SQUARE / SAW / TRI), LEVEL | Aura di danno attorno alla console |
 | **OSC 2** 🔒 | ON, forma d'onda, ottava, LEVEL | Seconda forma d'onda nell'aura: copre due tipi di nemico |
 | **ENVELOPE ASR** | ATTACK, SUSTAIN, RELEASE, GATE (HOLD, 1/1 … 1/16🔒) | Dà forma nel tempo al danno dell'aura (vedi §4) |
-| **FILTER** | CUTOFF, RESO 🔒 | Cutoff: raggio contro concentrazione. Reso: il bordo brucia |
-| **LFO** 🔒 | ON, RATE (1/1…1/16), DEPTH, TARGET (CUTOFF / AMP) | CUTOFF: l'aura "respira" e arriva più lontano. AMP: colpi wub a tempo |
+| **FILTER · PUSH** | CUTOFF, RESO 🔒, PUSH | Cutoff: distanza contro intensità. Reso: il bordo brucia. Push: spinta contro danno |
+| **LFO** 🔒 | ON, RATE (1/1…1/16), DEPTH, TARGET (CUT / AMP / PAN) | CUT: l'aura "respira". AMP: colpi wub a tempo. PAN: l'aura diventa un fascio rotante |
 | **DRUM LOOP** | Loop (◀ ▶), LEVEL | Onde di batteria che si propagano dal centro |
 | **ARP** 🔒 | ON, forma d'onda, RATE, LEVEL, 16 passi con nota | Ogni nota spara un dardo a ricerca |
 | **PRESET** | 10 slot | `1-0` carica, `SHIFT+1-0` salva (salvati nel browser) |
@@ -92,6 +92,18 @@ Il filtro regola il rapporto intensità/distanza **a energia costante** (raggio 
 - cutoff aperto (1): raggio ×0.71, danno ×1.41.
 
 Esempio: invece di 10 danni/s entro 5 caselle, col cutoff basso fa 5 danni/s entro 10. Anche il suono segue: più cupo e "lontano" col cutoff basso.
+
+### PUSH: spinta contro danno
+Tutto ciò che spinge indietro i nemici (punch dell'attacco corto, colpi wub dell'LFO, anelli di batteria) passa dalla manopola **PUSH**, che scambia la spinta con il danno:
+- PUSH 0: nessuna spinta, danni ×1.2: i nemici avanzano ma si sciolgono;
+- PUSH 0.3 (default): spinta ×0.6, danni ×1.08;
+- PUSH 0.5: spinta ×1, danni ×1;
+- PUSH 1: spinta ×2, danni ×0.8: tieni lontana la folla ma ci metti di più.
+
+Ogni nemico ha una **massa** che divide la spinta: HUM 1.7, WOBBLER 2.4, MINI WOB 1.3, SHRED 1.1, GLITCH 1; i boss non vengono spinti. Gli HUM scattano sul **controtempo**, così non si scontrano più col punch che arriva sul beat. I poteri SCRATCH e REWIND e il DROP spingono sempre, a prescindere dalla manopola.
+
+### LFO su PAN: il fascio rotante
+Con target PAN l'aura diventa un **fascio** che ruota attorno alla console, un giro per ciclo di LFO (RATE 1/1 = un giro a battuta). DEPTH lo stringe da 360° fino a 60°. A energia costante, più è stretto più è intenso: dentro il fascio il danno arriva fino a ×3.5, fuori resta il 10%. Il punch colpisce solo dentro il fascio. Nell'audio il drone si sposta davvero tra sinistra e destra, seguendo la direzione del fascio.
 
 ### Batteria
 Ogni colpo genera un anello che parte dal centro e colpisce una volta ogni nemico che attraversa.
@@ -186,13 +198,15 @@ La musica è generata dal vivo e segue la partita, così non ripete per minuti l
 
 Il gioco è tarato con playtest automatici (`tools/balance/`): un bot gioca le 10 ondate in tempo accelerato con tre livelli di abilità. I livelli differiscono per frequenza e ritardo nel cambiare forma d'onda, probabilità di errore e precisione nei QTE. Quando la console sta per cadere il bot conta una "morte" e ricarica, così si misurano anche le ondate successive.
 
-HP minimo della console per ondata (media su 6 partite per livello):
+HP minimo della console per ondata (media su 5 partite per livello, dopo l'introduzione di PUSH e masse):
 
-| | Prima: ondate normali | Prima: FEEDBACK | Prima: LARSEN | Ora: ondate normali | Ora: FEEDBACK | Ora: LARSEN |
-|---|---|---|---|---|---|---|
-| esperto | 100% | ~5 morti a partita | ~25 morti a partita | 99-100% | 81% | 72% |
-| medio | 100% | ~7 morti | ~29 morti | 100% | 73% | 67% |
-| casual | 100% | ~10 morti | ~49 morti | 95-100% | 66% | 60% |
+| | Ondate normali | FEEDBACK (5) | LARSEN (10) | Morti (console sotto 12 HP) |
+|---|---|---|---|---|
+| esperto | 83-100% | 66% | 78% | 0 su 5 partite |
+| medio | 60-100% | 51% | 43% | 2 momenti critici all'ondata 10 su 5 partite |
+| casual | 73-100% | 60% | 67% | 0 su 5 partite |
+
+Nelle prime versioni i boss facevano crollare la console più volte a partita anche al bot esperto: decine di volte sotto 45 HP, la soglia usata allora. Le ondate normali invece non graffiavano mai la console. Il bot non usa keytar né poteri, quindi un giocatore vero ha margine in più.
 
 Prima i nemici normali morivano in media a 14-15 caselle dalla console, colpiti dagli anelli di batteria quasi appena entrati in campo. Ora arrivano fino a circa 2 caselle, in ondate più lunghe e affollate (fino a ~90 nemici vivi nell'ondata 9). Il bot è più preciso di una persona nel cambiare forma d'onda, quindi una persona sentirà un po' più di pressione.
 
@@ -203,7 +217,20 @@ Prima i nemici normali morivano in media a 14-15 caselle dalla console, colpiti 
 - **Casse** (10 modelli): casse da PC → boombox → monitor da scaffale → monitor da studio → PA su asta → sub + top → line array → muro di casse → bass bin a tromba → totem neon. Ogni livello aumenta headroom, raggio dell'aura, portata e danno degli anelli. Il cambio di modello ha una transizione: la vecchia cassa lampeggia e svanisce, la nuova cade dall'alto con polvere e scossone.
 - **Console** (4 modelli): controller USB → giradischi + mixer → booth pro → torre modulare. Le modifiche si applicano ogni 1 battuta → 1/2 → 1 beat → 1/16, e la console guadagna HP.
 - **Ripara console**: +30 HP.
+- **Poteri** (tra le offerte casuali): TAPE STOP (Q), SCRATCH (E), REWIND (R), vedi sotto.
 - **Offerte casuali** (3, con reroll): OSC 2, LFO, ARP, RESONANCE, GATE 1/16, MIDI WIRELESS (carica i preset lontano dalla console), loop, magnete per vinili, sneakers, +1 cuore, valvole calde (+15% aura), drum bus comp (+15% batteria), limiter mastering (+0.15 headroom).
+
+---
+
+## 7b. Poteri (tecniche da DJ)
+
+Si comprano nel negozio e si usano con **Q / E / R**. La ricarica si misura in battute ed è visibile negli slot in basso a destra dell'HUD.
+
+| Tasto | Potere | Dove | Ricarica | Effetto |
+|---|---|---|---|---|
+| Q | TAPE STOP | alla console | 16 battute | la musica rallenta come un nastro che si ferma (filtro e volume giù) e tutti i nemici restano congelati per una battuta |
+| E | SCRATCH | ovunque | 6 battute | onda d'urto attorno al personaggio: 22 danni e spinta forte, ottimo contro i GLITCH che ti inseguono |
+| R | REWIND | alla console | 24 battute | "pull up!": i nemici entro 8 caselle dalla console vengono ricacciati indietro e storditi, i boss arretrano di 2.5 caselle, la console recupera 12 HP |
 
 ---
 
@@ -219,6 +246,7 @@ Prima i nemici normali morivano in media a 14-15 caselle dalla console, colpiti 
 | Rotella | zoom (la camera si inclina) |
 | B / INVIO | negozio / prossima ondata (tra le ondate) |
 | ESC | chiudi pannelli · pausa |
+| Q / E / R | poteri: TAPE STOP, SCRATCH, REWIND |
 | M | muto |
 
 Sul synth: trascina le manopole in verticale (SHIFT = regolazione fine), rotella per ritoccare, doppio click per il valore di default.
@@ -227,7 +255,7 @@ Sul synth: trascina le manopole in verticale (SHIFT = regolazione fine), rotella
 
 ## 8b. Personaggi, interfaccia e regia
 
-- **Personaggi** (solo estetici, scelti dagli hot cue A/B/C del CDJ, con 1-3 o con ◀ ▶; la scelta resta salvata):
+- **Personaggi** (solo estetici, scelti dagli hot cue A/B/C del CDJ, con 1-3 o con ◀ ▶; la scelta resta salvata). Hanno sprite in **8 direzioni**: fronte, spalle, profili e le quattro viste di tre quarti per le diagonali, sia camminando sia mirando con la keytar.
   - **DJ MIKO**: vestito di nero, ciuffo emo sull'occhio, cuffie rosa al collo;
   - **KIKA**: capelli fucsia a pon pon, maglietta bianca col cuore, gonna a pieghe;
   - **NINA**: capelli rossi con frangetta, felpa lilla col fulmine (omaggio a Ninajirachi).

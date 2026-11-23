@@ -22,6 +22,7 @@ export class AudioEngine {
   hardCurve: Float32Array<ArrayBuffer>;
   voice: DroneVoice;
   drumFilter: BiquadFilterNode;
+  musicLP: BiquadFilterNode;
   layers: GainNode;
   delaySend: GainNode;
   delay: DelayNode;
@@ -45,7 +46,11 @@ export class AudioEngine {
 
     this.music = ctx.createGain();
     this.music.gain.value = 0.9;
-    this.music.connect(this.comp);
+    // filtro sul bus musicale (tape stop)
+    this.musicLP = ctx.createBiquadFilter();
+    this.musicLP.type = 'lowpass';
+    this.musicLP.frequency.value = 20000;
+    this.music.connect(this.musicLP).connect(this.comp);
     this.sfx = ctx.createGain();
     this.sfx.gain.value = 0.55;
     this.sfx.connect(this.comp);
@@ -634,6 +639,79 @@ export class AudioEngine {
     o.stop(t + 0.8);
     this.sfxWoosh(false, 1.9, 0.18);
   }
+  // ------------------------------------------------------------ poteri
+  /** TAPE STOP: la musica scende di filtro e volume come un nastro che si ferma, poi riparte */
+  sfxTapeStop(holdSec: number) {
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const f = this.musicLP.frequency;
+    f.cancelScheduledValues(t);
+    f.setValueAtTime(f.value, t);
+    f.exponentialRampToValueAtTime(260, t + 0.45);
+    f.setValueAtTime(260, t + holdSec);
+    f.exponentialRampToValueAtTime(20000, t + holdSec + 0.35);
+    const g = this.music.gain;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(g.value, t);
+    g.linearRampToValueAtTime(0.35, t + 0.45);
+    g.setValueAtTime(0.35, t + holdSec);
+    g.linearRampToValueAtTime(0.9, t + holdSec + 0.35);
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(320, t);
+    o.frequency.exponentialRampToValueAtTime(28, t + 0.6);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.14, t);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.65);
+    o.connect(og).connect(this.sfx);
+    o.start(t);
+    o.stop(t + 0.7);
+  }
+  /** SCRATCH: rumore filtrato avanti e indietro (wiki-wiki) */
+  sfxScratch() {
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const n = this.noiseSource(t, 0.4);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 6;
+    bp.frequency.setValueAtTime(500, t);
+    bp.frequency.exponentialRampToValueAtTime(3200, t + 0.08);
+    bp.frequency.exponentialRampToValueAtTime(400, t + 0.17);
+    bp.frequency.exponentialRampToValueAtTime(2600, t + 0.25);
+    bp.frequency.exponentialRampToValueAtTime(300, t + 0.36);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.6, t + 0.02);
+    g.gain.setValueAtTime(0.5, t + 0.3);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.38);
+    n.connect(bp).connect(g).connect(this.sfx);
+    this.blip('sine', 90, 40, 0.3, 0.3);
+  }
+  /** REWIND: la ruota che gira all'indietro e il "pull up" */
+  sfxRewind() {
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(90, t);
+    o.frequency.exponentialRampToValueAtTime(1400, t + 0.7);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 8;
+    lp.frequency.setValueAtTime(400, t);
+    lp.frequency.exponentialRampToValueAtTime(5000, t + 0.7);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.13, t + 0.1);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.8);
+    o.connect(lp).connect(g).connect(this.sfx);
+    o.start(t);
+    o.stop(t + 0.85);
+    this.sfxWoosh(true, 0.7, 0.3);
+    this.blip('sine', 160, 35, 0.6, 0.35, 0.7);
+  }
+
   sfxSelect() {
     this.blip('square', 660, 660, 0.04, 0.06);
     this.blip('square', 990, 990, 0.06, 0.06, 0.05);
@@ -699,6 +777,8 @@ export class DroneVoice {
   filter: BiquadFilterNode;
   vca: GainNode;
   trem: GainNode;
+  panner: StereoPannerNode;
+  private cosWave: PeriodicWave;
   out: GainNode;
   lfo: OscillatorNode | null = null;
   lfoGain: GainNode | null = null;
@@ -729,7 +809,9 @@ export class DroneVoice {
     this.out.gain.value = 0.16;
     this.osc1.connect(this.g1).connect(this.filter);
     this.osc2.connect(this.g2).connect(this.filter);
-    this.filter.connect(this.vca).connect(this.trem).connect(drive).connect(this.out).connect(eng.music);
+    this.panner = ctx.createStereoPanner();
+    this.cosWave = ctx.createPeriodicWave(new Float32Array([0, 1]), new Float32Array([0, 0]));
+    this.filter.connect(this.vca).connect(this.trem).connect(this.panner).connect(drive).connect(this.out).connect(eng.music);
     const send = ctx.createGain();
     send.gain.value = 0.18;
     this.out.connect(send).connect(eng.reverbSend);
@@ -774,6 +856,7 @@ export class DroneVoice {
         this.lfoGain = null;
       }
       this.trem.gain.setValueAtTime(1, t);
+      this.panner.pan.setValueAtTime(0, t);
       if (p.lfo.on) {
         const cycle = LFO_STEPS[p.lfo.rate] * stepDur;
         const o = ctx.createOscillator();
@@ -783,6 +866,11 @@ export class DroneVoice {
         if (p.lfo.target === 'cut') {
           g.gain.value = fc * 0.85 * p.lfo.depth;
           o.connect(g).connect(this.filter.frequency);
+        } else if (p.lfo.target === 'pan') {
+          // coseno: il suono va a destra quando il fascio punta a destra (est)
+          o.setPeriodicWave(this.cosWave);
+          g.gain.value = 0.2 + 0.7 * p.lfo.depth;
+          o.connect(g).connect(this.panner.pan);
         } else {
           this.trem.gain.setValueAtTime(1 - p.lfo.depth * 0.5, t);
           g.gain.value = p.lfo.depth * 0.5;

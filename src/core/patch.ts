@@ -6,8 +6,8 @@ export interface Patch {
   osc1: { wave: Wave; level: number };
   osc2: { on: boolean; wave: Wave; oct: number; level: number };
   env: { a: number; s: number; r: number; gate: number };
-  filter: { cutoff: number; reso: number };
-  lfo: { on: boolean; rate: number; depth: number; target: 'cut' | 'amp' };
+  filter: { cutoff: number; reso: number; push: number };
+  lfo: { on: boolean; rate: number; depth: number; target: 'cut' | 'amp' | 'pan' };
   drums: { loopBass: string; loopDark: string; level: number };
   arp: { on: boolean; wave: Wave; level: number; rate: number; steps: boolean[]; notes: number[] };
 }
@@ -18,7 +18,7 @@ export function defaultPatch(): Patch {
     osc1: { wave: 'sine', level: 0.8 },
     osc2: { on: false, wave: 'square', oct: 0, level: 0.5 },
     env: { a: 0.08, s: 0.55, r: 0.3, gate: 3 },
-    filter: { cutoff: 0.5, reso: 0 },
+    filter: { cutoff: 0.5, reso: 0, push: 0.3 },
     lfo: { on: false, rate: 2, depth: 0.5, target: 'cut' },
     drums: { loopBass: 'trap_hats', loopDark: 'four_floor', level: 0.6 },
     arp: {
@@ -72,6 +72,7 @@ export function sanitizePatch(src: Patch, unlocks: Unlocks, fallback: Patch): Pa
   p.env.s = clamp(p.env.s, 0, 1);
   p.env.r = clamp(p.env.r, 0, 1);
   p.env.gate = clamp(Math.round(p.env.gate), 0, 5);
+  p.filter.push = clamp(p.filter.push ?? 0.3, 0, 1);
   return p;
 }
 
@@ -188,4 +189,23 @@ export function cutoffRadiusMult(c: number) {
 }
 export function cutoffDamageMult(c: number) {
   return 1 / cutoffRadiusMult(c);
+}
+
+/**
+ * PUSH: quanto i colpi spingono indietro i nemici, in cambio di danno.
+ * 0 = nessuna spinta e danni x1.2; 0.5 = spinta normale e danni x1; 1 = spinta doppia e danni x0.8.
+ */
+/** LFO su PAN: semi-ampiezza del fascio (radianti) e concentrazione dell'energia nel cono */
+export function panConeHalf(depth: number) {
+  return Math.PI - (Math.PI - Math.PI / 6) * depth;
+}
+export function panConeGain(depth: number) {
+  return Math.min(3.5, Math.PI / panConeHalf(depth));
+}
+
+export function pushKnockMult(push: number) {
+  return 2 * push;
+}
+export function pushDamageMult(push: number) {
+  return 1.2 - 0.4 * push;
 }

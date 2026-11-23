@@ -172,13 +172,15 @@ export class World {
         uReso: { value: 0 },
         uPunch: { value: 0 },
         uPull: { value: 0 },
+        uConeDir: { value: 0 },
+        uConeHalf: { value: 4 },
       },
       vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
       fragmentShader: `
         precision highp float;
         varying vec2 vUv;
         uniform vec3 uColor; uniform vec3 uColor2;
-        uniform float uLevel, uTime, uMix2, uReso, uPunch, uPull;
+        uniform float uLevel, uTime, uMix2, uReso, uPunch, uPull, uConeDir, uConeHalf;
         uniform int uWave, uWave2;
         ${DITHER_GLSL}
         void main(){
@@ -203,6 +205,13 @@ export class World {
             a += uLevel * (0.08 + 0.1 * rip);
             a += uPunch * (1.0 - smoothstep(0.0, 0.12, abs(d - (1.0 - uPunch) * edge))) * 0.9;
             a += uReso * uLevel * (1.0 - smoothstep(0.0, 0.1, edge - d)) * 0.6;
+          }
+          if (uConeHalf < 3.1) {
+            // fascio rotante (LFO su PAN): fuori dal cono resta solo un'ombra
+            float da = abs(mod(atan(p.y, p.x) - uConeDir + 3.14159265, 6.2831853) - 3.14159265);
+            float inside = 1.0 - smoothstep(uConeHalf - 0.08, uConeHalf + 0.04, da);
+            float edgeGlow = (1.0 - smoothstep(0.0, 0.1, abs(da - uConeHalf))) * step(d, edge);
+            a = a * mix(0.12, 1.3, inside) + edgeGlow * 0.5 * uLevel;
           }
           if (a < bayer4(gl_FragCoord.xy)) discard;
           gl_FragColor = vec4(col * min(1.0, 0.55 + a * 0.6), 1.0);
@@ -445,6 +454,12 @@ export class World {
   }
 
   // ------------------------------------------------------------ aura
+  /** cono del fascio rotante: dir in radianti nel piano del mondo (atan2(z, x)), half >= PI = aura piena */
+  setAuraCone(dir: number, half: number) {
+    this.auraMat.uniforms.uConeDir.value = -dir;
+    this.auraMat.uniforms.uConeHalf.value = half;
+  }
+
   setAura(radius: number, level: number, wave: Wave, wave2: Wave | null, reso: number, punch: number, pull: number, colors: Record<Wave, string>) {
     const R = Math.max(0.1, radius);
     this.aura.scale.set(R * 2, R * 2, 1);

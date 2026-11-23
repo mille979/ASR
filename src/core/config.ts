@@ -257,43 +257,44 @@ export interface EnemyDef {
   vinyl: number;
   hype: number;
   boss: boolean;
+  mass: number; // resistenza alla spinta (2 = si sposta la meta)
   cycleBars?: number;
   desc: string;
 }
 export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   hum: {
     kind: 'hum', name: 'HUM', weak: 'sine', hp: 34, speed: 1.32, radius: 0.42, target: 'console',
-    dmg: 3, armor: 0, vinyl: 1, hype: 1, boss: false,
+    dmg: 3, armor: 0, vinyl: 1, hype: 1, boss: false, mass: 1.7,
     desc: 'Blob di ronzio. Debole a SINE. Punta alla console.',
   },
   glitch: {
     kind: 'glitch', name: 'GLITCH', weak: 'square', hp: 28, speed: 2.1, radius: 0.4, target: 'player',
-    dmg: 1, armor: 0, vinyl: 1, hype: 1, boss: false,
+    dmg: 1, armor: 0, vinyl: 1, hype: 1, boss: false, mass: 1.0,
     desc: 'Cubo glitchato che si teletrasporta sul beat. Debole a SQUARE. Insegue TE.',
   },
   shred: {
     kind: 'shred', name: 'SHRED', weak: 'saw', hp: 27, speed: 2.85, radius: 0.36, target: 'console',
-    dmg: 2, armor: 0.4, vinyl: 1, hype: 1, boss: false,
+    dmg: 2, armor: 0.4, vinyl: 1, hype: 1, boss: false, mass: 1.1,
     desc: 'Velocissimo e corazzato (-40% danni). Debole a SAW, che ignora l\'armatura.',
   },
   wobbler: {
     kind: 'wobbler', name: 'WOBBLER', weak: 'tri', hp: 96, speed: 0.86, radius: 0.72, target: 'console',
-    dmg: 6, armor: 0, vinyl: 3, hype: 2, boss: false,
+    dmg: 6, armor: 0, vinyl: 3, hype: 2, boss: false, mass: 2.4,
     desc: 'Grosso e lento, si divide in due quando muore. Debole a TRI.',
   },
   mini: {
     kind: 'mini', name: 'MINI WOB', weak: 'tri', hp: 20, speed: 1.55, radius: 0.34, target: 'console',
-    dmg: 2, armor: 0, vinyl: 0, hype: 1, boss: false,
+    dmg: 2, armor: 0, vinyl: 0, hype: 1, boss: false, mass: 1.3,
     desc: 'Frammento di Wobbler. Debole a TRI.',
   },
   feedback: {
     kind: 'feedback', name: 'FEEDBACK', weak: 'cycle', hp: 660, speed: 0.38, radius: 1.35, target: 'console',
-    dmg: 4, armor: 0, vinyl: 30, hype: 15, boss: true, cycleBars: 6,
+    dmg: 4, armor: 0, vinyl: 30, hype: 15, boss: true, mass: 99, cycleBars: 6,
     desc: 'BOSS: cambia debolezza ogni 6 battute (avviso 1 battuta prima). Usa i PRESET!',
   },
   larsen: {
     kind: 'larsen', name: 'LARSEN', weak: 'cycle', hp: 1100, speed: 0.4, radius: 1.6, target: 'console',
-    dmg: 4, armor: 0, vinyl: 60, hype: 20, boss: true, cycleBars: 4,
+    dmg: 4, armor: 0, vinyl: 60, hype: 20, boss: true, mass: 99, cycleBars: 4,
     desc: 'BOSS FINALE: cambia debolezza ogni 4 battute ed evoca Glitch.',
   },
 };
@@ -356,6 +357,9 @@ export const SHOP_POOL: ShopItem[] = [
   { id: 'arp', name: 'ARP SEQUENCER', desc: 'Sequencer a 16 passi: ogni nota spara un dardo a ricerca.', cost: 45, kind: 'unlock', max: 1, icon: 'arp' },
   { id: 'reso', name: 'RESONANCE', desc: 'Il bordo dell\'aura brucia: danno extra sul perimetro.', cost: 25, kind: 'unlock', max: 1, icon: 'reso' },
   { id: 'gate16', name: 'GATE 1/16', desc: 'Sblocca il gate a sedicesimi: punch a raffica.', cost: 15, kind: 'unlock', max: 1, icon: 'gate' },
+  { id: 'pow_tapestop', name: 'POTERE: TAPE STOP (Q)', desc: 'Alla console: nemici congelati per 1 battuta. Ricarica 16 battute.', cost: 35, kind: 'unlock', max: 1, icon: 'pow' },
+  { id: 'pow_scratch', name: 'POTERE: SCRATCH (E)', desc: 'Ovunque: onda d\'urto attorno a te. Ricarica 6 battute.', cost: 30, kind: 'unlock', max: 1, icon: 'pow' },
+  { id: 'pow_rewind', name: 'POTERE: REWIND (R)', desc: 'Alla console: ricaccia indietro i nemici e ripara 12. Ricarica 24 battute.', cost: 45, kind: 'unlock', max: 1, icon: 'pow' },
   { id: 'wireless', name: 'MIDI WIRELESS', desc: 'Carica i preset 1-0 anche lontano dalla console.', cost: 35, kind: 'unlock', max: 1, icon: 'midi' },
   { id: 'loop_halftime', name: 'LOOP: HALFTIME 808', desc: 'BASS: onde rade e potentissime.', cost: 25, kind: 'loop', max: 1, icon: 'loop' },
   { id: 'loop_riddim', name: 'LOOP: RIDDIM', desc: 'BASS, aggressivo: gli anelli rallentano.', cost: 40, kind: 'loop', max: 1, icon: 'loop' },
@@ -369,6 +373,25 @@ export const SHOP_POOL: ShopItem[] = [
   { id: 'drumbus', name: 'DRUM BUS COMP', desc: 'Danno degli anelli di batteria +15%.', cost: 30, kind: 'stat', max: 3, icon: 'comp' },
   { id: 'headroom', name: 'LIMITER MASTERING', desc: 'Headroom del mix +0.15: suona piu forte prima di limitare.', cost: 30, kind: 'stat', max: 3, icon: 'meter' },
 ];
+// ---------------------------------------------------------------- poteri (tecniche da DJ)
+export type PowerId = 'tapestop' | 'scratch' | 'rewind';
+export interface PowerDef {
+  id: PowerId;
+  key: string;
+  label: string;
+  name: string;
+  desc: string;
+  cooldownBars: number;
+  atConsole: boolean;
+  color: string;
+}
+export const POWERS: PowerDef[] = [
+  { id: 'tapestop', key: 'KeyQ', label: 'Q', name: 'TAPE STOP', desc: 'La musica si ferma come un nastro: tutti i nemici congelati per 1 battuta.', cooldownBars: 16, atConsole: true, color: '#3df0ff' },
+  { id: 'scratch', key: 'KeyE', label: 'E', name: 'SCRATCH', desc: 'Onda d\'urto attorno a te: danno e spinta forte. Funziona ovunque.', cooldownBars: 6, atConsole: false, color: '#ff2e88' },
+  { id: 'rewind', key: 'KeyR', label: 'R', name: 'REWIND', desc: 'Pull up! Ricaccia indietro i nemici vicini alla console (anche i boss) e la ripara di 12.', cooldownBars: 24, atConsole: true, color: '#ffe23d' },
+];
+export const POWER_BY_ID: Record<PowerId, PowerDef> = Object.fromEntries(POWERS.map((p) => [p.id, p])) as Record<PowerId, PowerDef>;
+
 export const REPAIR_COST = 12;
 export const REPAIR_HP = 30;
 

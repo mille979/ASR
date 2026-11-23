@@ -4,7 +4,7 @@ import { Ctx, flipH, makeCanvas, outlined, px, rect } from './pixel';
 export const OUTLINE = '#0b0810';
 
 export type CharId = 'miko' | 'kika' | 'nina';
-export type Dir = 'down' | 'up' | 'right' | 'left';
+export type Dir = 'down' | 'up' | 'right' | 'left' | 'dr' | 'dl' | 'ur' | 'ul';
 export const CHAR_IDS: CharId[] = ['miko', 'kika', 'nina'];
 
 interface Look {
@@ -67,7 +67,7 @@ export const LOOKS: Record<CharId, Look> = {
   },
 };
 
-function frame(look: Look, dir: 'down' | 'up' | 'right', f: number): HTMLCanvasElement {
+function frame(look: Look, dir: 'down' | 'up' | 'right' | 'dr' | 'ur', f: number): HTMLCanvasElement {
   const L = look;
   const [cv, ctx] = makeCanvas(14, 22);
   const R = (x: number, y: number, w: number, h: number, c: string) => rect(ctx, x, y, w, h, c);
@@ -228,7 +228,135 @@ function frame(look: Look, dir: 'down' | 'up' | 'right', f: number): HTMLCanvasE
   };
 
   // ---------------------------------------------------------------- testa
-  if (dir === 'down') {
+  if (dir === 'dr') {
+    // tre quarti di fronte, verso destra: il viso scivola a destra, si vede piu nuca a sinistra
+    R(4, 3, 7, 7, L.skin);
+    clear(4, 9);
+    clear(10, 9);
+    P(11, 6, L.skin);
+    R(4, 4, 1, 5, L.skinS);
+    R(5, 9, 5, 1, L.skinS);
+    if (L.style === 'emo') {
+      R(2, 0, 10, 4, L.hair);
+      clear(2, 0);
+      clear(11, 0);
+      R(2, 3, 2, 6, L.hair);
+      R(4, 3, 6, 1, L.hair);
+      R(4, 4, 4, 1, L.hair);
+      R(4, 5, 3, 1, L.hair);
+      R(4, 6, 2, 1, L.hair);
+      P(4, 7, L.hair);
+      P(11, 3, L.hair);
+      P(11, 4, L.hairD);
+      P(8, 4, L.hairD);
+      R(4, 1, 3, 1, L.sheen);
+      P(3, 2, L.sheen);
+      R(9, 5, 1, 2, L.eye);
+      P(10, 5, L.liner);
+      P(9, 7, L.liner);
+      P(9, 8, L.mouth);
+    } else if (L.style === 'buns') {
+      R(3, 1, 8, 3, L.hair);
+      clear(3, 1);
+      clear(10, 1);
+      R(0, 0, 3, 3, L.hair);
+      clear(0, 0);
+      P(1, 0, L.sheen);
+      R(10, 0, 3, 2, L.hair);
+      P(11, 0, L.sheen);
+      R(2, 3, 2, 5, L.hair);
+      R(4, 3, 7, 1, L.hair);
+      P(5, 4, L.hair);
+      P(8, 4, L.hair);
+      P(11, 4, L.hair);
+      P(11, 3, L.hair);
+      R(5, 1, 3, 1, L.sheen);
+      R(6, 5, 1, 2, L.eye);
+      R(9, 5, 1, 2, L.eye);
+      P(6, 5, '#ffffff');
+      P(9, 5, '#ffffff');
+      P(5, 7, L.blush);
+      P(10, 7, L.blush);
+      P(8, 8, L.mouth);
+    } else {
+      R(2, 0, 10, 4, L.hair);
+      clear(2, 0);
+      clear(11, 0);
+      R(2, 3, 2, 9, L.hair);
+      R(1, 6, 1, 5, L.hairD);
+      R(4, 3, 7, 2, L.hair);
+      R(4, 4, 7, 1, L.hairD);
+      P(7, 4, L.hair);
+      R(11, 3, 1, 6, L.hair);
+      R(12, 6, 1, 3, L.hairD);
+      R(4, 1, 4, 1, L.sheen);
+      R(6, 5, 1, 2, L.eye);
+      R(9, 5, 1, 2, L.eye);
+      P(5, 7, L.blush);
+      P(10, 7, L.blush);
+      P(8, 8, L.mouth);
+    }
+    R(6, 10, 4, 1, L.skinS);
+    bodyFront(false);
+    if (L.style === 'emo') {
+      R(4, 10, 2, 2, L.accent);
+      R(10, 10, 2, 2, L.accent);
+      P(10, 10, L.accentL);
+      R(6, 11, 4, 1, L.accentD);
+    } else if (L.style === 'bangs') {
+      R(2, 10, 3, 2, L.hair);
+      R(10, 10, 2, 1, L.topD);
+    }
+  } else if (dir === 'ur') {
+    // tre quarti di spalle, verso destra: soprattutto capelli, uno spicchio di guancia a destra
+    if (L.style === 'emo') {
+      R(2, 0, 10, 10, L.hair);
+      clear(2, 0);
+      clear(11, 0);
+      clear(2, 9);
+      R(11, 5, 1, 3, L.skinS);
+      P(11, 4, L.hair);
+      R(3, 1, 4, 1, L.sheen);
+      P(2, 3, L.sheen);
+      P(5, 6, L.hairD);
+      P(8, 7, L.hairD);
+      R(6, 10, 4, 1, L.skinS);
+    } else if (L.style === 'buns') {
+      R(2, 1, 10, 7, L.hair);
+      clear(2, 1);
+      clear(11, 1);
+      R(0, 0, 3, 3, L.hair);
+      clear(0, 0);
+      P(1, 0, L.sheen);
+      R(10, 0, 3, 3, L.hair);
+      clear(12, 0);
+      P(11, 0, L.sheen);
+      R(11, 4, 1, 3, L.skinS);
+      R(3, 2, 4, 1, L.sheen);
+      P(6, 5, L.hairD);
+      R(5, 8, 6, 2, L.skinS);
+      R(6, 10, 4, 1, L.skinS);
+    } else {
+      R(2, 0, 10, 12, L.hair);
+      clear(2, 0);
+      clear(11, 0);
+      R(1, 6, 1, 5, L.hairD);
+      R(11, 4, 1, 3, L.skinS);
+      P(11, 3, L.hair);
+      R(3, 1, 4, 1, L.sheen);
+      P(5, 6, L.hairD);
+      P(8, 9, L.hairD);
+      P(4, 11, L.hairD);
+    }
+    bodyFront(true);
+    if (L.style === 'emo') {
+      R(4, 10, 7, 1, L.accentD);
+      P(10, 10, L.accent);
+    } else if (L.style === 'bangs') {
+      R(3, 11, 8, 1, L.hair);
+      R(4, 12, 6, 1, L.hairD);
+    }
+  } else if (dir === 'down') {
     // viso
     R(3, 3, 8, 7, L.skin);
     clear(3, 9);
@@ -459,7 +587,9 @@ export function charFrames(id: CharId): Record<Dir, HTMLCanvasElement[]> {
   const down = [0, 1, 2, 3].map((f) => frame(look, 'down', f));
   const up = [0, 1, 2, 3].map((f) => frame(look, 'up', f));
   const right = [0, 1, 2, 3].map((f) => frame(look, 'right', f));
-  return { down, up, right, left: right.map(flipH) };
+  const dr = [0, 1, 2, 3].map((f) => frame(look, 'dr', f));
+  const ur = [0, 1, 2, 3].map((f) => frame(look, 'ur', f));
+  return { down, up, right, left: right.map(flipH), dr, dl: dr.map(flipH), ur, ul: ur.map(flipH) };
 }
 
 // ---------------------------------------------------------------- keytar a tracolla
@@ -487,7 +617,8 @@ export function keytarFrames(): Record<Dir, HTMLCanvasElement> {
     rect(ctx, 11, 0, 2, 3, '#ff2e88');
     return outlined(cv, OUTLINE);
   })();
-  return { down: front, up: back, right: side, left: flipH(side) };
+  const sideL = flipH(side);
+  return { down: front, up: back, right: side, left: sideL, dr: side, dl: sideL, ur: back, ul: back };
 }
 
 function drawKeytarBody(ctx: Ctx, x: number, y: number, w: number) {

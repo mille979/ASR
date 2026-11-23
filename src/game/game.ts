@@ -4,15 +4,15 @@ import { SectionId } from '../audio/arranger';
 import {
   ARENA, ARP_DMG, KEYTAR_DMG, KEYTAR_RANGE, KEYTAR_SPEED, AURA_BASE_RADIUS, AURA_DPS, BOOTH_POS, CONSOLES, CONSOLE_HP, DOCK_RADIUS, DrumInst, ENEMIES, EnemyDef, EnemyKind,
   GENRES, HYPE_BASE, KO_BARS, LFO_STEPS, LOOP_BY_ID, LOOT_LIFE_BARS, OTHER_MULT, PLAYER_HP, PLAYER_SPEED, PUNCH_DPS, REPAIR_COST,
-  REPAIR_HP, RESO_DPS, RING, SHOP_POOL, SPEAKERS, SPEAKER_POS, ShopItem, WAVES as WAVE_LIST, WAVE_COLOR, WAVE_NAME, WEAK_MULT, Wave,
+  POWERS, POWER_BY_ID, PowerId, REPAIR_HP, RESO_DPS, RING, SHOP_POOL, SPEAKERS, SPEAKER_POS, ShopItem, WAVES as WAVE_LIST, WAVE_COLOR, WAVE_NAME, WEAK_MULT, Wave,
   speakerStats,
 } from '../core/config';
 import {
-  MixInfo, Patch, clonePatch, computeMix, currentLoopId, cutoffDamageMult, cutoffRadiusMult, defaultPatch, patchEquals, sanitizePatch,
+  MixInfo, Patch, clonePatch, computeMix, currentLoopId, cutoffDamageMult, cutoffRadiusMult, defaultPatch, panConeGain, panConeHalf, patchEquals, pushDamageMult, pushKnockMult, sanitizePatch,
 } from '../core/patch';
 import { clamp, dist2, easeOutCubic, lerp, pick, rand, shuffle, storageGet, storageSet } from '../core/util';
 import { CONSOLE_JOG_PX, consoleFrames, consolePumpFrame, speakerFrames } from '../gfx/gear';
-import { CHAR_IDS, CharId } from '../gfx/characters';
+import { CHAR_IDS, CharId, Dir as CharDir } from '../gfx/characters';
 import { art } from '../gfx/sprites';
 import { Input, KeyEv } from '../input';
 import { WSprite, World } from '../world/world';
@@ -36,6 +36,30 @@ export interface FloatText {
   color: string;
   t: number;
   dur: number;
+}
+
+/** direzione a 8 vie da un vettore (x destra, z giu sullo schermo) */
+function dir8(x: number, z: number): CharDir {
+  const a = Math.atan2(z, x);
+  const sector = Math.round(a / (Math.PI / 4));
+  switch ((sector + 8) % 8) {
+    case 0:
+      return 'right';
+    case 1:
+      return 'dr';
+    case 2:
+      return 'down';
+    case 3:
+      return 'dl';
+    case 4:
+      return 'left';
+    case 5:
+      return 'ul';
+    case 6:
+      return 'up';
+    default:
+      return 'ur';
+  }
 }
 
 export class Enemy {
@@ -206,6 +230,8 @@ export class Game {
   rings: Ring[] = [];
   bolts: Bolt[] = [];
   shots: Shot[] = [];
+  /** battuta da cui ogni potere e di nuovo pronto */
+  powerReady: Record<PowerId, number> = { tapestop: -1, scratch: -1, rewind: -1 };
   keytarT = 0;
   aimX = 0;
   aimZ = 0;
@@ -242,7 +268,7 @@ export class Game {
   // giocatore
   px = BOOTH_POS.x;
   pz = BOOTH_POS.z;
-  pdir: 'down' | 'up' | 'left' | 'right' = 'down';
+  pdir: CharDir = 'down';
   pFrameT = 0;
   pMoving = false;
   pInv = 0;
@@ -370,6 +396,7 @@ export class Game {
     this.px = BOOTH_POS.x;
     this.pz = BOOTH_POS.z;
     this.koUntilBar = -1;
+    this.powerReady = { tapestop: -1, scratch: -1, rewind: -1 };
     this.qte = null;
     this.dropArmed = false;
     this.synthOpen = false;
@@ -684,6 +711,11 @@ export class Game {
         } else this.banner('IL SYNTH SI PROGRAMMA SOLO ALLA CONSOLE', 'avvicinati alla postazione', '#ff8a1f', 2);
         continue;
       }
+      const pw = POWERS.find((x) => x.key === k.code);
+      if (pw && (this.phase === 'playing' || this.phase === 'intermission')) {
+        this.usePower(pw.id);
+        continue;
+      }
       const dm = /^Digit(\d)$/.exec(k.code);
       if (dm) {
         const n = parseInt(dm[1], 10);
@@ -809,8 +841,7 @@ export class Game {
       this.damage(e, (120 * power + e.maxHp * pct * power) * (res === 'MISS' ? 0.3 : 1), null);
       e.stunT = Math.max(e.stunT, power * this.stepDur * 8);
       const d = Math.hypot(e.x, e.z) || 1;
-      e.kx += (e.x / d) * 6 * power;
-      e.kz += (e.z / d) * 6 * power;
+      this.knock(e, e.x / d, e.z / d, 6 * power, true);
     }
     if (res === 'PERFECT' || res === 'GOOD') {
       r.frenzyUntil = this.bar + 2;
@@ -1060,9 +1091,22 @@ export class Game {
     return 1 - e.def.armor;
   }
 
-  /** moltiplicatore globale (limiter, frenzy, nastro d'oro) */
+  /** spinta all'indietro: scalata dalla manopola PUSH e divisa per la massa del nemico */
+  knock(e: Enemy, dx: number, dz: number, amount: number, ignorePush = false) {
+    if (e.def.boss) return;
+    const k = (amount * (ignorePush ? 1 : pushKnockMult(this.live.filter.push))) / e.def.mass;
+    e.kx += dx * k;
+    e.kz += dz * k;
+    const m = Math.hypot(e.kx, e.kz);
+    if (m > 7) {
+      e.kx *= 7 / m;
+      e.kz *= 7 / m;
+    }
+  }
+
+  /** moltiplicatore globale (limiter, frenzy, nastro d'oro, PUSH) */
   private globalMult() {
-    let m = this.mix.gain;
+    let m = this.mix.gain * pushDamageMult(this.live.filter.push);
     if (this.bar < this.run.frenzyUntil) m *= this.run.frenzyMult;
     if (this.bar < this.run.tapeUntil) m *= 2;
     return m;
@@ -1085,6 +1129,24 @@ export class Game {
     let r = this.auraRadius(p);
     if (p.lfo.on && this.run.has('lfo') && p.lfo.target === 'cut') r *= 1 + 0.4 * p.lfo.depth * this.lfoValue();
     return r;
+  }
+
+  /** LFO su PAN: angolo del fascio adesso, o null se l'aura e piena */
+  coneDir(): number | null {
+    const p = this.live;
+    if (!p.lfo.on || p.lfo.target !== 'pan' || !this.run.has('lfo')) return null;
+    const cyc = LFO_STEPS[p.lfo.rate] * this.stepDur;
+    return ((this.now - this.eng.voice.lfoStart) / cyc) * Math.PI * 2;
+  }
+  /** moltiplicatore del fascio per un nemico: concentrato dentro il cono, quasi nullo fuori */
+  coneFactor(e: Enemy): number {
+    const dir = this.coneDir();
+    if (dir === null) return 1;
+    const half = panConeHalf(this.live.lfo.depth);
+    const ang = Math.atan2(e.z - 0.2, e.x);
+    let da = Math.abs(((ang - dir) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
+    if (e.def.boss) da = Math.max(0, da - 0.35); // i boss sono grossi
+    return da <= half ? panConeGain(this.live.lfo.depth) : 0.1;
   }
 
   private oscDamageFactor(e: Enemy, p: Patch) {
@@ -1113,8 +1175,9 @@ export class Game {
       const d = Math.hypot(e.x, e.z - 0.2);
       if (d > R + e.def.radius) continue;
       const { s, matched } = this.oscDamageFactor(e, p);
-      let dps = AURA_DPS * env * s * dmgMul;
-      if (reso > 0 && d > R * 0.8) dps += RESO_DPS * reso * env * dmgMul;
+      const cone = this.coneFactor(e);
+      let dps = AURA_DPS * env * s * dmgMul * cone;
+      if (reso > 0 && d > R * 0.8) dps += RESO_DPS * reso * env * dmgMul * cone;
       if (dps > 0) this.damage(e, dps * dt, matched ? WAVE_COLOR[p.osc1.wave] : null, true);
       if (matched) e.matchedT = 0.3;
       if (triLevel > 0) e.auraSlow = Math.min(0.5, 0.3 * triLevel * env);
@@ -1140,11 +1203,12 @@ export class Game {
       const d = Math.hypot(e.x, e.z - 0.2);
       if (d > R + e.def.radius) continue;
       const { s, matched } = this.oscDamageFactor(e, p);
-      this.damage(e, base * s, matched ? WAVE_COLOR[p.osc1.wave] : null);
+      const cone = this.coneFactor(e);
+      if (cone < 0.5) continue;
+      this.damage(e, base * s * cone, matched ? WAVE_COLOR[p.osc1.wave] : null);
       if (!e.def.boss) {
         const k = 0.55 * strength * sq;
-        e.kx += (e.x / (d || 1)) * k * 6;
-        e.kz += ((e.z - 0.2) / (d || 1)) * k * 6;
+        this.knock(e, e.x / (d || 1), (e.z - 0.2) / (d || 1), k * 6);
       }
     }
   }
@@ -1163,8 +1227,7 @@ export class Game {
       const { s, matched } = this.oscDamageFactor(e, p);
       this.damage(e, base * s, matched ? WAVE_COLOR[p.osc1.wave] : null);
       if (!e.def.boss) {
-        e.kx += (e.x / (d || 1)) * 1.5 * p.lfo.depth;
-        e.kz += ((e.z - 0.2) / (d || 1)) * 1.5 * p.lfo.depth;
+        this.knock(e, e.x / (d || 1), (e.z - 0.2) / (d || 1), 1.5 * p.lfo.depth);
       }
     }
   }
@@ -1220,8 +1283,7 @@ export class Game {
             const falloff = 1 - 0.55 * clamp(r.r / r.range, 0, 1);
             this.damage(e, r.dmg * falloff * this.armor(null, e), null);
             if (r.knock > 0 && !e.def.boss) {
-              e.kx += ((e.x - r.x) / (d || 1)) * r.knock * 7;
-              e.kz += ((e.z - r.z) / (d || 1)) * r.knock * 7;
+              this.knock(e, (e.x - r.x) / (d || 1), (e.z - r.z) / (d || 1), r.knock * 7);
             }
             if (r.slow > 0) {
               e.slowAmt = r.slow;
@@ -1291,6 +1353,82 @@ export class Game {
       if (b.life > 0) this.bolts[n++] = b;
     }
     this.bolts.length = n;
+  }
+
+  // ================================================================ poteri
+  hasPower(id: PowerId) {
+    return this.run.has('pow_' + id);
+  }
+  powerLeft(id: PowerId) {
+    return Math.max(0, this.powerReady[id] - this.bar);
+  }
+
+  usePower(id: PowerId) {
+    const def = POWER_BY_ID[id];
+    if (!this.hasPower(id)) {
+      this.banner(`${def.name} NON ANCORA SBLOCCATO`, 'si compra nel negozio', '#9aa0b4', 1.6);
+      return this.eng.sfxDeny();
+    }
+    if (this.isKO || this.world.cine) return this.eng.sfxDeny();
+    if (def.atConsole && !this.docked) {
+      this.banner(`${def.name} SI USA ALLA CONSOLE`, undefined, '#ff8a1f', 1.6);
+      return this.eng.sfxDeny();
+    }
+    const left = this.powerLeft(id);
+    if (left > 0) {
+      this.banner(`${def.name} PRONTO TRA ${left} BATTUT${left === 1 ? 'A' : 'E'}`, undefined, '#9aa0b4', 1.2);
+      return this.eng.sfxDeny();
+    }
+    this.powerReady[id] = this.bar + def.cooldownBars;
+    const barSec = this.stepDur * 16;
+    if (id === 'tapestop') {
+      for (const e of this.enemies) e.stunT = Math.max(e.stunT, barSec);
+      this.eng.sfxTapeStop(barSec);
+      this.flashScreen = Math.max(this.flashScreen, 0.25);
+      this.banner('TAPE STOP!', 'nemici congelati per una battuta', def.color, 1.8, true);
+      for (const e of this.enemies) this.world.burst(e.x, 0.6, e.z, '#bff8ff', 4, 1.5, 2, 0.6, -1);
+    } else if (id === 'scratch') {
+      const R = 3.8;
+      for (const e of this.enemies) {
+        const d = Math.hypot(e.x - this.px, e.z - this.pz);
+        if (d > R + e.def.radius) continue;
+        this.damage(e, 22 * this.globalMult() * (1 - e.def.armor * 0.5), def.color);
+        this.knock(e, (e.x - this.px) / (d || 1), (e.z - this.pz) / (d || 1), 10, true);
+        e.stunT = Math.max(e.stunT, 0.3);
+      }
+      for (let i = 0; i < 2; i++) {
+        const ring = this.world.ring(this.px, this.pz, i ? '#ffffff' : def.color);
+        this.rings.push({ x: this.px, z: this.pz, r: 0.3 + i * 0.4, speed: 14, range: R, thick: 0.8, dmg: 0, knock: 0, slow: 0, hit: new Set(), mesh: ring, big: true });
+      }
+      this.world.burst(this.px, 0.7, this.pz, def.color, 24, 6, 2, 0.4, 3);
+      this.world.shake(0.3);
+      this.eng.sfxScratch();
+    } else {
+      const R = 8;
+      for (const e of this.enemies) {
+        const d = Math.hypot(e.x, e.z - 0.2) || 1;
+        if (d > R + e.def.radius) continue;
+        const dx = e.x / d;
+        const dz = (e.z - 0.2) / d;
+        if (e.def.boss) {
+          e.x += dx * 2.5;
+          e.z += dz * 2.5;
+        } else {
+          this.knock(e, dx, dz, 15, true);
+          e.stunT = Math.max(e.stunT, 0.6);
+        }
+      }
+      this.run.consoleHp = Math.min(this.run.consoleMax, this.run.consoleHp + 12);
+      for (let i = 0; i < 3; i++) {
+        const ring = this.world.ring(0, 0.2, i % 2 ? '#ffffff' : def.color);
+        this.rings.push({ x: 0, z: 0.2, r: 0.3 + i * 0.7, speed: 16, range: R + 2, thick: 1.2, dmg: 0, knock: 0, slow: 0, hit: new Set(), mesh: ring, big: true });
+      }
+      this.world.shake(0.6);
+      this.flashScreen = Math.max(this.flashScreen, 0.35);
+      this.texts.push({ x: 0, y: 2.4, z: 0.3, text: '+12', color: '#3fd65a', t: 0, dur: 1.2 });
+      this.banner('REWIND! PULL UP!', 'tutti indietro', def.color, 2, true);
+      this.eng.sfxRewind();
+    }
   }
 
   // ================================================================ keytar
@@ -1470,7 +1608,9 @@ export class Game {
   private updateEnemies(dt: number) {
     const A = art();
     const beatPhase = clamp((this.now - this.lastBeatTime) / (this.stepDur * 4), 0, 1);
-    const lunge = 0.45 + 1.1 * Math.pow(1 - beatPhase, 2);
+    // gli HUM scattano sul controtempo: non si scontrano col punch che arriva sul beat
+    const off = 1 - Math.abs(2 * beatPhase - 1);
+    const lunge = 0.45 + 1.1 * off * off;
     const list = this.enemies;
     // separazione
     for (let i = 0; i < list.length; i++) {
@@ -1612,16 +1752,12 @@ export class Game {
     if (this.pMoving) {
       this.px += ax * speed * dt;
       this.pz += az * speed * dt;
-      if (Math.abs(ax) > Math.abs(az)) this.pdir = ax > 0 ? 'right' : 'left';
-      else this.pdir = az > 0 ? 'down' : 'up';
+      this.pdir = dir8(ax, az);
       this.pFrameT += dt * 9;
     } else this.pFrameT = 0;
     // mentre suona la keytar guarda verso il mirino
     if (playing) {
-      const dx = this.aimX - this.px;
-      const dz = this.aimZ - this.pz;
-      if (Math.abs(dx) > Math.abs(dz)) this.pdir = dx > 0 ? 'right' : 'left';
-      else this.pdir = dz > 0 ? 'down' : 'up';
+      this.pdir = dir8(this.aimX - this.px, this.aimZ - this.pz);
     }
     // collisioni
     this.px = clamp(this.px, -ARENA.halfW + 0.5, ARENA.halfW - 0.5);
@@ -1661,10 +1797,11 @@ export class Game {
     if (kt.visible) {
       const kd = this.pdir;
       kt.setFrame(A.keytar[kd]);
-      const ox = kd === 'right' ? 0.32 : kd === 'left' ? -0.32 : 0.04;
-      kt.sortBias = kd === 'up' ? -0.04 : 0.04;
+      const ox = kd === 'right' ? 0.32 : kd === 'left' ? -0.32 : kd === 'dr' || kd === 'ur' ? 0.2 : kd === 'dl' || kd === 'ul' ? -0.2 : 0.04;
+      const back = kd === 'up' || kd === 'ur' || kd === 'ul';
+      kt.sortBias = back ? -0.04 : 0.04;
       const hop = Math.pow(1 - beatPhase, 4) * 0.04;
-      kt.setPos(this.px + ox, this.pz + (kd === 'up' ? -0.02 : 0.02), (kd === 'up' ? 0.62 : 0.42) + hop);
+      kt.setPos(this.px + ox, this.pz + (back ? -0.02 : 0.02), (back ? 0.62 : 0.42) + hop);
     }
     if (this.docked && !this.tutorial.dock && this.phase !== 'title' && !this.world.cine) {
       this.tutorial.dock = true;
@@ -1831,6 +1968,8 @@ export class Game {
     const env = this.phase === 'gameover' ? 0 : this.tr.envLevel(this.now);
     const wave2 = p.osc2.on && this.run.has('osc2') ? p.osc2.wave : null;
     this.world.aura.visible = this.phase !== 'gameover';
+    const cdir = this.coneDir();
+    this.world.setAuraCone(cdir ?? 0, cdir === null ? 4 : panConeHalf(this.live.lfo.depth));
     this.world.setAura(this.currentRadius(), env, p.osc1.wave, wave2, this.run.has('reso') ? p.filter.reso : 0, this.punchVis, this.pullVis, WAVE_COLOR);
     // camera
     const fx = lerp(this.px, 0, 0.3);

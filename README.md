@@ -29,6 +29,7 @@ Consigliate le cuffie: il basso a 140 BPM è sintetizzato in tempo reale con Web
 | Rotella | zoom (da top-down a vista inclinata) |
 | B / INVIO | negozio / prossima ondata (tra le ondate) |
 | ESC | chiudi pannelli · pausa |
+| Q / E / R | poteri (si comprano nel negozio): TAPE STOP, SCRATCH, REWIND |
 | M | muto |
 
 Aggiungendo `?debug` all'URL si attivano le scorciatoie di test: F2 = +200 vinili, F3 = uccidi tutti, F4 = hype pieno, F6 = drum fill alla prossima battuta.

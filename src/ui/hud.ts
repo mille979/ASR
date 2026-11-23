@@ -1,5 +1,5 @@
 // HUD in pixel art: stato partita, avvisi, QTE, negozio, schermate.
-import { CONSOLES, ENEMIES, EnemyKind, GATES, GENRES, LOOP_BY_ID, REPAIR_COST, REPAIR_HP, SPEAKERS, ShopItem, WAVE_COLOR, WAVE_NAME, Wave } from '../core/config';
+import { CONSOLES, ENEMIES, EnemyKind, GATES, GENRES, LOOP_BY_ID, POWERS, REPAIR_COST, REPAIR_HP, SPEAKERS, ShopItem, WAVE_COLOR, WAVE_NAME, Wave } from '../core/config';
 import { currentLoopId } from '../core/patch';
 import { clamp } from '../core/util';
 import { FONT_BIG, FONT_SMALL, drawText, textWidth, wrapText } from '../gfx/font';
@@ -84,7 +84,10 @@ export class Hud {
     this.worldOverlays(ctx);
     this.topBar(ctx);
     this.upcoming(ctx);
-    if (!g.synthOpen) this.bottomBar(ctx);
+    if (!g.synthOpen) {
+      this.bottomBar(ctx);
+      this.powerSlots(ctx);
+    }
     this.bossBar(ctx);
     this.banners(ctx);
     this.qte(ctx);
@@ -314,6 +317,44 @@ export class Hud {
     else hint = g.run.has('wireless') ? 'WASD MUOVI · MOUSE = KEYTAR · 1-0 PRESET' : 'WASD MUOVI · MOUSE = KEYTAR · TORNA ALLA CONSOLE PER IL SYNTH';
     drawText(ctx, hint, this.w / 2, py0 - 8, g.docked ? '#3df0ff' : '#9aa0b4', FONT_SMALL, { align: 'center', shadow: '#000' });
     drawText(ctx, 'ROTELLA = ZOOM', this.w - 4, this.h - 8, '#4a4856', FONT_SMALL, { align: 'right' });
+    if (POWERS.some((p) => g.hasPower(p.id))) drawText(ctx, 'Q E R = POTERI', this.w - 4, this.h - 14, '#4a4856', FONT_SMALL, { align: 'right' });
+  }
+
+  private powerIcon(ctx: Ctx, id: string, x: number, y: number) {
+    const A = art();
+    if (id === 'tapestop') ctx.drawImage(A.tape, x, y + 2);
+    else if (id === 'scratch') ctx.drawImage(A.vinyl[Math.abs(Math.floor(this.game.now * 8)) % 4], x + 1, y + 1);
+    else {
+      for (let k = 0; k < 2; k++)
+        for (let i = 0; i < 4; i++) rect(ctx, x + 1 + k * 5 + i, y + 4 - i, 1, 1 + i * 2, '#ffe23d');
+    }
+  }
+
+  private powerSlots(ctx: Ctx) {
+    const g = this.game;
+    if (g.phase !== 'playing' && g.phase !== 'intermission') return;
+    if (!POWERS.some((p) => g.hasPower(p.id))) return;
+    const sz = 20;
+    const x0 = this.w - POWERS.length * (sz + 3) - 3;
+    const y0 = this.h - 42;
+    POWERS.forEach((p, i) => {
+      const x = x0 + i * (sz + 3);
+      const own = g.hasPower(p.id);
+      const left = g.powerLeft(p.id);
+      const ready = own && left === 0;
+      const usable = ready && (!p.atConsole || g.docked);
+      this.box(ctx, x, y0, sz, sz, own ? p.color : '#3a3844');
+      if (own) {
+        this.powerIcon(ctx, p.id, x + 4, y0 + 4);
+        if (left > 0) {
+          const f = left / p.cooldownBars;
+          ctx.fillStyle = 'rgba(0,0,0,0.7)';
+          ctx.fillRect(x + 1, y0 + 1, sz - 2, Math.round((sz - 2) * f));
+          drawText(ctx, String(left), x + sz / 2, y0 + 8, '#ffffff', FONT_SMALL, { align: 'center', shadow: '#000' });
+        } else if (usable && Math.floor(g.now * 3) % 2 === 0) strokeRect(ctx, x - 1, y0 - 1, sz + 2, sz + 2, p.color);
+      } else drawText(ctx, '×', x + sz / 2, y0 + 7, '#3a3844', FONT_BIG, { align: 'center' });
+      drawText(ctx, p.label, x + 2, y0 + sz - 6, usable ? '#ffffff' : '#6a6878', FONT_SMALL);
+    });
   }
 
   private bossBar(ctx: Ctx) {
@@ -506,6 +547,15 @@ export class Hud {
         circle(ctx, x + 6, y + 7, 4.5, '#ececf4');
         rect(ctx, x, y + 7, 13, 1, '#ff2e4d');
         break;
+      case 'pow_tapestop':
+        this.powerIcon(ctx, 'tapestop', x, y);
+        break;
+      case 'pow_scratch':
+        this.powerIcon(ctx, 'scratch', x, y);
+        break;
+      case 'pow_rewind':
+        this.powerIcon(ctx, 'rewind', x, y + 3);
+        break;
       case 'headroom':
         for (let i = 0; i < 5; i++) rect(ctx, x + i * 3, y + 12 - i * 2, 2, i * 2 + 2, i > 3 ? '#ff2e4d' : '#3df07a');
         break;
@@ -671,7 +721,7 @@ export class Hud {
     if (side >= 118) {
       const bx = Math.max(4, side - 124);
       const by = Math.round(this.h / 2 - 50);
-      this.box(ctx, bx, by, 118, 110, '#ff2e88');
+      this.box(ctx, bx, by, 118, 120, '#ff2e88');
       drawText(ctx, 'COMANDI', bx + 59, by + 4, '#ff2e88', FONT_SMALL, { align: 'center' });
       const lines: [string, string][] = [
         ['WASD', 'MUOVI / SEQUENZE'],
@@ -680,6 +730,7 @@ export class Hud {
         ['SHIFT+1-0', 'SALVA PRESET'],
         ['SPAZIO', 'BEAT / DROP'],
         ['MOUSE', 'KEYTAR (TIENI PREMUTO)'],
+        ['Q E R', 'POTERI'],
         ['ROTELLA', 'ZOOM E INCLINAZIONE'],
         ['ESC', 'PAUSA'],
         ['M', 'MUTO'],

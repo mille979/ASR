@@ -1,11 +1,11 @@
 // Sprite in pixel art generati via codice: personaggio emo, nemici del rumore, loot, oggetti di scena.
 import { EnemyKind, WAVE_COLOR, WAVE_DARK, Wave } from '../core/config';
 import { Ctx, circle, ellipse, flipH, hash2, line, makeCanvas, outlined, px, rect, shade, silhouette } from './pixel';
-import { CHAR_IDS, CharId, charFrames, keytarFrames } from './characters';
+import { CHAR_IDS, CharId, Dir as CharDir, charFrames, keytarFrames } from './characters';
 
 export const OUTLINE = '#0b0810';
 
-type Dir = 'down' | 'up' | 'right' | 'left';
+type Dir = CharDir;
 
 // ------------------------------------------------------------------ nemici
 function speckle(ctx: Ctx, w: number, h: number, seed: number, color: string, density: number) {
