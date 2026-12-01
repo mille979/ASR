@@ -488,7 +488,7 @@ export class World {
     const z = this.zoom;
     let dist = lerp(50, 13, z);
     // l'inclinazione parte subito: bastano pochi scatti di rotella per la prospettiva
-    let pitchDeg = lerp(87, 48, Math.pow(z, 0.55));
+    let pitchDeg = lerp(80, 42, Math.pow(z, 0.55));
     const k = 1 - Math.pow(0.002, dt);
     // non far uscire troppo la camera dall'arena
     const fx = clamp(focusX, -ARENA.halfW + 6, ARENA.halfW - 6);

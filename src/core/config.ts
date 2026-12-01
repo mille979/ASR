@@ -295,7 +295,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   larsen: {
     kind: 'larsen', name: 'LARSEN', weak: 'cycle', hp: 1100, speed: 0.4, radius: 1.6, target: 'console',
     dmg: 4, armor: 0, vinyl: 60, hype: 20, boss: true, mass: 99, cycleBars: 4,
-    desc: 'BOSS FINALE: cambia debolezza ogni 4 battute ed evoca Glitch.',
+    desc: 'BOSS FINALE: l\'uomo-uccello del feedback urla nel microfono. Cambia debolezza ogni 4 battute ed evoca Glitch.',
   },
 };
 

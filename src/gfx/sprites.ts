@@ -158,35 +158,111 @@ function bossFeedbackFrame(f: number, tint: string, dark: string): HTMLCanvasEle
   return outlined(cv, OUTLINE);
 }
 
+/** LARSEN: uomo-uccello in giacca che urla nel microfono (omaggio al video di "Larsen" di Caparezza) */
 function bossLarsenFrame(f: number, tint: string, dark: string): HTMLCanvasElement {
   const [cv, ctx] = makeCanvas(48, 48);
-  // corna ad asta di microfono
-  line(ctx, 12, 18, 3, 3, '#3a3a46');
-  line(ctx, 36, 18, 45, 3, '#3a3a46');
-  circle(ctx, 3, 3, 3, '#8a8fa2');
-  circle(ctx, 45, 3, 3, '#8a8fa2');
-  ellipse(ctx, 24, 27, 20, 19, '#141319');
-  ellipse(ctx, 24, 27, 19, 18, dark);
-  ellipse(ctx, 24, 25, 17, 15, tint);
-  ellipse(ctx, 17, 17, 5, 3, shade(tint, 0.5));
-  // griglia del microfono sulla fronte
-  for (let y = 12; y < 20; y += 2) for (let x = 18; x < 31; x += 2) px(ctx, x, y, shade(tint, -0.4));
-  // occhi rabbiosi
-  rect(ctx, 13, 22, 7, 4, '#ffffff');
-  rect(ctx, 28, 22, 7, 4, '#ffffff');
-  rect(ctx, 16 + (f % 2), 23, 2, 2, '#000');
-  rect(ctx, 30 - (f % 2), 23, 2, 2, '#000');
-  line(ctx, 12, 20, 20, 23, '#000');
-  line(ctx, 36, 20, 28, 23, '#000');
-  // bocca enorme che urla
-  const open = f % 2 === 0 ? 7 : 9;
-  ellipse(ctx, 24, 36, 9, open / 2, '#000');
-  ellipse(ctx, 24, 37, 6, open / 3, '#5a0a1a');
-  for (let i = 0; i < 6; i++) {
-    px(ctx, 17 + i * 3, 36 - Math.floor(open / 2) + 1, '#fff');
-    px(ctx, 17 + i * 3, 36 + Math.floor(open / 2) - 1, '#fff');
+  const scream = f % 2 === 1;
+  const light = shade(tint, 0.35);
+  const leg = '#e8a21f';
+  const beak = '#ffe14a';
+  const beakD = '#b89a10';
+  const jacket = '#26242e';
+  const jacketL = '#3a3846';
+  // ali: abbassate lungo i fianchi, o spalancate mentre urla
+  const wing = (side: number) => {
+    const sx = 24 + side * 9;
+    if (!scream) {
+      for (let y = 21; y <= 37; y++) {
+        const w = 3 + Math.min(4, Math.floor((y - 21) / 3));
+        const x0 = side < 0 ? sx - w : sx;
+        rect(ctx, x0, y, w, 1, y > 33 ? dark : tint);
+        if (y % 3 === 0) px(ctx, side < 0 ? x0 : x0 + w - 1, y, dark);
+      }
+    } else {
+      for (let i = 0; i < 16; i++) {
+        const t = i / 15;
+        const cx = sx + side * (2 + t * 14);
+        const cy = 23 - t * 13;
+        const r = 3.4 - t * 1.4;
+        circle(ctx, cx, cy, r, i > 11 ? dark : tint);
+        if (i % 3 === 0) px(ctx, Math.round(cx + side * r * 0.4), Math.round(cy + r), dark);
+      }
+      // penne remiganti
+      for (let k = 0; k < 4; k++) line(ctx, sx + side * (6 + k * 3), 21 - k * 3, sx + side * (8 + k * 3), 25 - k * 3, light);
+    }
+  };
+  wing(-1);
+  wing(1);
+  // zampe da uccello
+  rect(ctx, 19, 38, 2, 7, leg);
+  rect(ctx, 27, 38, 2, 7, leg);
+  rect(ctx, 16, 45, 7, 1, leg);
+  rect(ctx, 25, 45, 7, 1, leg);
+  px(ctx, 16, 46, leg);
+  px(ctx, 22, 46, leg);
+  px(ctx, 25, 46, leg);
+  px(ctx, 31, 46, leg);
+  // giacca, camicia, cravatta del colore della debolezza
+  ellipse(ctx, 24, 30, 10, 10, jacket);
+  ellipse(ctx, 22, 27, 4, 5, jacketL);
+  rect(ctx, 22, 21, 5, 6, '#f0f0f6');
+  line(ctx, 22, 21, 19, 31, jacketL);
+  line(ctx, 26, 21, 29, 31, jacketL);
+  rect(ctx, 23, 22, 3, 2, tint);
+  rect(ctx, 23, 24, 3, 7, tint);
+  px(ctx, 24, 31, tint);
+  px(ctx, 24, 25, light);
+  rect(ctx, 18, 36, 13, 1, '#16151b');
+  // microfono nell'ala destra (o portato alla bocca mentre urla)
+  if (!scream) {
+    circle(ctx, 36, 34, 2, '#c9ccd8');
+    px(ctx, 35, 33, '#ffffff');
+    rect(ctx, 36, 36, 1, 4, '#55535f');
+    line(ctx, 36, 40, 38, 46, '#1b1b22');
+  } else {
+    circle(ctx, 31, 18, 2, '#c9ccd8');
+    px(ctx, 30, 17, '#ffffff');
+    line(ctx, 32, 20, 35, 24, '#55535f');
   }
-  speckle(ctx, 48, 48, 120 + f, shade(tint, 0.3), 0.04);
+  // testa
+  circle(ctx, 24, 13, 8, tint);
+  circle(ctx, 21, 10, 3, light);
+  ellipse(ctx, 24, 19, 6, 2, dark);
+  // cresta
+  line(ctx, 20, 6, 17, 1, dark);
+  line(ctx, 24, 5, 24, 0, dark);
+  line(ctx, 28, 6, 31, 1, dark);
+  line(ctx, 22, 5, 21, 2, tint);
+  line(ctx, 26, 5, 27, 2, tint);
+  // occhi rabbiosi
+  rect(ctx, 18, 10, 4, 3, '#ffffff');
+  rect(ctx, 26, 10, 4, 3, '#ffffff');
+  rect(ctx, 20, 11, 2, 2, '#000000');
+  rect(ctx, 26, 11, 2, 2, '#000000');
+  line(ctx, 17, 8, 22, 10, '#000000');
+  line(ctx, 31, 8, 26, 10, '#000000');
+  // becco: chiuso o spalancato nell'urlo
+  if (!scream) {
+    for (let y = 14; y <= 19; y++) {
+      const half = Math.max(0, 4 - (y - 14) * 0.8);
+      rect(ctx, Math.round(24 - half), y, Math.round(half * 2) + 1, 1, y === 16 ? beakD : beak);
+    }
+  } else {
+    rect(ctx, 20, 13, 9, 3, beak);
+    rect(ctx, 21, 16, 7, 1, beakD);
+    rect(ctx, 21, 17, 7, 4, '#2a0a12');
+    rect(ctx, 22, 19, 5, 2, '#ff6a8a');
+    rect(ctx, 21, 21, 7, 2, beak);
+    px(ctx, 24, 23, beak);
+    // onde di feedback che escono dal becco
+    for (const side of [-1, 1]) {
+      for (let k = 0; k < 3; k++) {
+        const r = 5 + k * 3;
+        for (let a = -0.6; a <= 0.6; a += 0.2) px(ctx, Math.round(24 + side * (6 + Math.cos(a) * r)), Math.round(19 + Math.sin(a) * r), k === 0 ? '#ffffff' : light);
+      }
+    }
+  }
+  speckle(ctx, 48, 48, 120 + f, shade(tint, 0.3), 0.02);
   return outlined(cv, OUTLINE);
 }
 

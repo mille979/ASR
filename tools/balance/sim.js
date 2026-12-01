@@ -33,6 +33,7 @@ window.runSim = async function (opts) {
   eng.resume = async () => {};
   await game.startRun();
   clearInterval(game.tr.timer);
+  if (typeof o.push === 'number') game.staged.filter.push = o.push;
 
   const input = game.input;
   const dmgBy = {};
@@ -180,6 +181,7 @@ window.runSim = async function (opts) {
       s.arp.wave = order[2] || order[1] || first;
     }
     if (game.run.has('reso')) s.filter.reso = 0.5;
+    if (typeof o.push === 'number') s.filter.push = o.push;
   };
 
   const buy = () => {

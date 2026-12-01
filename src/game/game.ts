@@ -780,9 +780,9 @@ export class Game {
       q.idx++;
       this.eng.sfxQteKey();
     } else {
-      // un errore non azzera la sequenza: basta premere il tasto giusto
-      q.wrongT = 0.25;
-      this.eng.sfxQteWrong();
+      // tasto sbagliato: la combo si rompe
+      q.wrongT = 0.6;
+      this.qteResolve('MISS', 0, 'tasto sbagliato: combo rotta');
     }
   }
 
@@ -804,7 +804,7 @@ export class Game {
     this.qteResolve(res, delta);
   }
 
-  private qteResolve(res: QteState['result'], delta = 0) {
+  private qteResolve(res: QteState['result'], delta = 0, why = '') {
     const q = this.qte;
     if (!q || q.stage === 'result') return;
     q.stage = 'result';
@@ -823,13 +823,13 @@ export class Game {
         this.addHype(res === 'PERFECT' ? 6 : res === 'GOOD' ? 3 : 1);
         if (res === 'OK') this.banner('FILL FUORI TEMPO', `SPAZIO ${late}: colpisci sul primo beat`, '#ffe23d', 1.6);
         else this.banner(res === 'PERFECT' ? 'FILL PERFETTO!' : 'FILL!', res === 'GOOD' ? `un po' ${late}` : undefined, res === 'PERFECT' ? '#a6ff3d' : '#3df0ff', 1.5);
-      } else this.banner('FILL MANCATO', 'digita la sequenza alla console', '#ff3b3b', 1.4);
+      } else this.banner(why ? 'COMBO ROTTA' : 'FILL MANCATO', why || 'digita la sequenza alla console', '#ff3b3b', 1.4);
     } else {
-      this.doDrop(res);
+      this.doDrop(res, why);
     }
   }
 
-  private doDrop(res: QteState['result']) {
+  private doDrop(res: QteState['result'], why = '') {
     const r = this.run;
     r.hype = 0;
     r.hypeMax += 5;
@@ -855,7 +855,7 @@ export class Game {
     }
     this.world.burst(0, 1, 0, '#ffffff', 80, 10, 3, 1, 4);
     this.world.burst(0, 1, 0, '#ff2e88', 60, 8, 3, 1, 4);
-    if (res === 'MISS') this.banner('DROP MOSCIO...', 'la sequenza non era completa', '#ff8a1f', 2.5, true);
+    if (res === 'MISS') this.banner(why ? 'COMBO ROTTA: DROP MOSCIO' : 'DROP MOSCIO...', why || 'la sequenza non era completa', '#ff8a1f', 2.5, true);
     else if (res === 'OK') this.banner('DROP FUORI TEMPO', 'sequenza giusta, SPAZIO fuori tempo', '#ffe23d', 2.5, true);
     else this.banner(res === 'PERFECT' ? 'DROP PERFETTO!!' : 'DROP!', `x${r.frenzyMult} DANNI PER 2 BATTUTE`, '#ffe23d', 2.5, true);
   }

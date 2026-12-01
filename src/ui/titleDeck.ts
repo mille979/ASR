@@ -7,6 +7,52 @@ import { Gui } from './gui';
 
 const BODY_CACHE = new Map<string, HTMLCanvasElement>();
 
+/** tasto rotondo in gomma con anello LED (CUE, PLAY) */
+export function roundButton(ctx: Ctx, cx: number, cy: number, r: number, color: string, ledLevel: number, held: boolean, inner: number) {
+  const oy = held ? 1 : 0;
+  ring(ctx, cx, cy, r + 2, ledLevel > 0.3 ? mix(color, '#ffffff', clamp(ledLevel - 0.7, 0, 0.6)) : shade(color, -0.6), 2);
+  circle(ctx, cx, cy + 1, r, '#050407');
+  circle(ctx, cx, cy + oy, r, '#1f1e25');
+  circle(ctx, cx - 1, cy - 1 + oy, r - 2, '#2a2932');
+  for (let a = 0; a < 10; a++) {
+    const ang = Math.PI * (1.1 + a * 0.05);
+    px(ctx, cx + Math.cos(ang) * (r - 2), cy + oy + Math.sin(ang) * (r - 2), '#4a4856');
+  }
+  if (inner > 0.5) ring(ctx, cx, cy + oy, r - 1, shade(color, -0.4 + clamp(inner - 0.5, 0, 0.5)), 1);
+}
+
+/** il tasto PLAY/PAUSE del CDJ: alone verde retinato che pulsa, icona ▶|| */
+export class PlayButton {
+  hoverT = 0;
+  pressFlash = 0;
+  draw(ctx: Ctx, gui: Gui, id: string, cx: number, cy: number, r: number, dt: number, pulse: number, blink = 0): boolean {
+    this.pressFlash = Math.max(0, this.pressFlash - dt * 3);
+    const a = gui.area(id, cx - r - 4, cy - r - 4, r * 2 + 8, r * 2 + 8, '');
+    this.hoverT = clamp(this.hoverT + (a.hover ? dt * 6 : -dt * 4), 0, 1);
+    if (a.clicked) this.pressFlash = 1;
+    let glow = clamp(0.45 + 0.4 * pulse + this.hoverT * 0.5 + this.pressFlash, 0, 1.4);
+    // lampeggio lento come un deck in pausa
+    if (blink > 0 && this.hoverT < 0.3) glow *= 0.35 + 0.65 * blink;
+    const haloR = r + 9 + Math.round(this.hoverT * 3);
+    for (let y = -haloR; y <= haloR; y++)
+      for (let x = -haloR; x <= haloR; x++) {
+        const d = Math.hypot(x + 0.5, y + 0.5);
+        if (d < r + 2 || d > haloR) continue;
+        const al = (1 - (d - r - 2) / (haloR - r - 2)) * glow * 0.9;
+        if (al > bayer(cx + x, cy + y)) px(ctx, cx + x, cy + y, al > 0.7 ? '#b8ffcc' : '#3df07a');
+      }
+    roundButton(ctx, cx, cy, r, '#3df07a', glow, a.held, glow);
+    const ic = a.hover || this.pressFlash > 0 ? '#ffffff' : mix('#3df07a', '#ffffff', 0.4);
+    const ix = cx - 7;
+    const iy = cy - 4 + (a.held ? 1 : 0);
+    for (let k = 0; k < 4; k++) rect(ctx, ix + k, iy + k, 1, 8 - k * 2, ic);
+    rect(ctx, ix + 6, iy, 2, 8, ic);
+    rect(ctx, ix + 10, iy, 2, 8, ic);
+    if (a.hover) gui.canvas.style.cursor = 'pointer';
+    return a.clicked;
+  }
+}
+
 export interface CharPick {
   index: number;
   names: string[];
@@ -15,7 +61,7 @@ export interface CharPick {
 }
 
 /** Metallo spazzolato orizzontale */
-function brushed(ctx: Ctx, x: number, y: number, w: number, h: number, base: string, seed = 1) {
+export function brushed(ctx: Ctx, x: number, y: number, w: number, h: number, base: string, seed = 1) {
   rect(ctx, x, y, w, h, base);
   for (let j = 0; j < h; j++) {
     const rowTone = hash2(j, 0, seed);
@@ -53,7 +99,7 @@ function spun(ctx: Ctx, cx: number, cy: number, r: number, base: string) {
     }
 }
 
-function screwHead(ctx: Ctx, x: number, y: number) {
+export function screwHead(ctx: Ctx, x: number, y: number) {
   circle(ctx, x + 1.5, y + 1.5, 2, '#2a2930');
   px(ctx, x + 1, y + 1, '#d8dce8');
   line(ctx, x, y + 2, x + 3, y + 1, '#55535f');
@@ -182,7 +228,7 @@ function deckBody(G: DeckGeo): HTMLCanvasElement {
 
 export class TitleDeck {
   private hoverT = 0;
-  private pressFlash = 0;
+  private play = new PlayButton();
   private cueFlash = 0;
   private spin = 0;
   private pick: CharPick = { index: 0, names: ['DJ MIKO'], frames: [], onPick: () => {} };
@@ -198,7 +244,6 @@ export class TitleDeck {
     this.pick = pick;
     ctx.drawImage(deckBody(G), G.x, G.y);
     this.spin += dt * (1.6 + this.hoverT * 3);
-    this.pressFlash = Math.max(0, this.pressFlash - dt * 3);
     this.cueFlash = Math.max(0, this.cueFlash - dt * 4);
     const beat = (t * 140) / 60;
     const beatPulse = Math.pow(1 - (beat % 1), 2);
@@ -219,57 +264,20 @@ export class TitleDeck {
     drawText(ctx, 'CUE', G.cueX, G.cueY - 2, cueOn ? '#ffb066' : '#9a6a3a', FONT_SMALL, { align: 'center' });
 
     // ---- PLAY / PAUSE con luce intorno
-    const play = gui.area('play', G.playX - G.playR - 4, G.playY - G.playR - 4, G.playR * 2 + 8, G.playR * 2 + 8, '');
-    this.hoverT = clamp(this.hoverT + (play.hover ? dt * 6 : -dt * 4), 0, 1);
-    if (play.clicked) {
-      this.pressFlash = 1;
-      onPlay();
-    }
-    const glow = clamp(0.45 + 0.4 * beatPulse + this.hoverT * 0.5 + this.pressFlash, 0, 1.4);
-    // alone retinato attorno al tasto
-    const haloR = G.playR + 9 + Math.round(this.hoverT * 3);
-    for (let y = -haloR; y <= haloR; y++)
-      for (let x = -haloR; x <= haloR; x++) {
-        const d = Math.hypot(x + 0.5, y + 0.5);
-        if (d < G.playR + 2 || d > haloR) continue;
-        const a = (1 - (d - G.playR - 2) / (haloR - G.playR - 2)) * glow * 0.9;
-        if (a > bayer(G.playX + x, G.playY + y)) px(ctx, G.playX + x, G.playY + y, a > 0.7 ? '#b8ffcc' : '#3df07a');
-      }
-    this.roundButton(ctx, G.playX, G.playY, G.playR, '#3df07a', glow, play.held, glow);
-    // icona ▶||
-    const ic = play.hover || this.pressFlash > 0 ? '#ffffff' : mix('#3df07a', '#ffffff', 0.4);
-    const ix = G.playX - 7;
-    const iy = G.playY - 4;
-    for (let k = 0; k < 4; k++) rect(ctx, ix + k, iy + k, 1, 8 - k * 2, ic);
-    rect(ctx, ix + 6, iy, 2, 8, ic);
-    rect(ctx, ix + 10, iy, 2, 8, ic);
-    drawText(ctx, 'PLAY/PAUSE', G.playX, G.playY + G.playR + 6, play.hover ? '#ffffff' : '#2a2930', FONT_SMALL, { align: 'center' });
+    if (this.play.draw(ctx, gui, 'play', G.playX, G.playY, G.playR, dt, beatPulse)) onPlay();
+    this.hoverT = this.play.hoverT;
+    drawText(ctx, 'PLAY/PAUSE', G.playX, G.playY + G.playR + 6, this.play.hoverT > 0.5 ? '#ffffff' : '#2a2930', FONT_SMALL, { align: 'center' });
     // freccia che invita a premere
-    if (!play.hover) {
+    if (this.play.hoverT < 0.5) {
       const ax = G.playX + G.playR + 12 + Math.round(Math.sin(t * 6) * 2);
       drawText(ctx, '◀', ax, G.playY - 3, '#3df07a', FONT_BIG, { shadow: '#0b0a0e' });
       drawText(ctx, 'PREMI PLAY', ax + 9, G.playY - 2, '#0b0a0e', FONT_SMALL);
     }
-    if (play.hover) gui.canvas.style.cursor = 'pointer';
   }
 
   private roundButton(ctx: Ctx, cx: number, cy: number, r: number, color: string, ledLevel: number, held: boolean, inner: number) {
-    const oy = held ? 1 : 0;
-    // anello LED
-    ring(ctx, cx, cy, r + 2, ledLevel > 0.3 ? mix(color, '#ffffff', clamp(ledLevel - 0.7, 0, 0.6)) : shade(color, -0.6), 2);
-    // corpo in gomma
-    circle(ctx, cx, cy + 1, r, '#050407');
-    circle(ctx, cx, cy + oy, r, '#1f1e25');
-    circle(ctx, cx - 1, cy - 1 + oy, r - 2, '#2a2932');
-    // riflesso
-    for (let a = 0; a < 10; a++) {
-      const ang = Math.PI * (1.1 + a * 0.05);
-      px(ctx, cx + Math.cos(ang) * (r - 2), cy + oy + Math.sin(ang) * (r - 2), '#4a4856');
-    }
-    // luce interna (la plastica del tasto si illumina)
-    if (inner > 0.5) ring(ctx, cx, cy + oy, r - 1, shade(color, -0.4 + clamp(inner - 0.5, 0, 0.5)), 1);
+    roundButton(ctx, cx, cy, r, color, ledLevel, held, inner);
   }
-
   private display(ctx: Ctx, G: DeckGeo, t: number, beat: number, best: number) {
     const x = G.x + 14;
     const y = G.y + 12;

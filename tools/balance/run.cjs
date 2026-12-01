@@ -1,5 +1,5 @@
 // Playtest di bilanciamento automatici.
-// Uso: npm run dev (in un altro terminale), poi
+// Uso: npm run dev (in un altro terminale), poi (PUSH=0.5 per fissare la manopola PUSH)
 //   node tools/balance/run.cjs [skilled,average,casual] [partite per livello] [nome-output]
 // Richiede Playwright (npm i -D playwright && npx playwright install chromium).
 const { chromium } = require('playwright');
@@ -26,7 +26,7 @@ const tag = process.argv[4] || 'run';
       await page.waitForTimeout(400);
       await page.evaluate(SIM);
       const t0 = Date.now();
-      const stats = await page.evaluate((s) => window.runSim({ skill: s }), skill);
+      const stats = await page.evaluate(([s, push]) => window.runSim({ skill: s, push }), [skill, process.env.PUSH !== undefined ? parseFloat(process.env.PUSH) : null]);
       all[skill].push(stats);
       const real = stats.filter((x) => !x.final); const last = real[real.length - 1]; const fin = stats.find((x) => x.final); const totalDeaths = real.reduce((a, x) => a + (x.deaths || 0), 0);
       console.log(`${skill} #${r + 1}: ondata ${last ? last.wave : '?'} morti ${totalDeaths} fine=${JSON.stringify(fin)} in ${((Date.now() - t0) / 1000).toFixed(0)}s reali` + (errs.length ? ' ERR ' + errs.slice(0, 2).join(' | ') : ''));

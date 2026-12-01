@@ -9,7 +9,7 @@ import { art, waveIcon } from '../gfx/sprites';
 import { Enemy, Game, KEY_LABEL } from '../game/game';
 import { Gui } from './gui';
 import { SECTIONS } from '../audio/arranger';
-import { TitleDeck } from './titleDeck';
+import { PlayButton, TitleDeck, brushed, screwHead } from './titleDeck';
 import { CHAR_IDS, LOOKS } from '../gfx/characters';
 
 export class Hud {
@@ -834,11 +834,57 @@ export class Hud {
     if (this.button(ctx, 'newrun', cx + 5, Math.round(this.h * 0.8), 120, 16, 'NUOVA RUN', '#ff2e88')) this.onStart();
   }
 
+  private pausePlate: HTMLCanvasElement | null = null;
+  private pausePlay = new PlayButton();
+  private pauseT = 0;
+
+  /** pausa: un pezzo di CDJ in metallo spazzolato col tasto PLAY/PAUSE che lampeggia */
   private pause(ctx: Ctx) {
-    const cx = Math.round(this.w / 2);
-    ctx.fillStyle = 'rgba(0,0,0,0.65)';
+    const g = this.game;
+    this.pauseT += this.lastDt;
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
     ctx.fillRect(0, 0, this.w, this.h);
-    drawText(ctx, 'PAUSA', cx, Math.round(this.h * 0.3), '#ffffff', FONT_BIG, { align: 'center', scale: 3, shadow: '#000' });
-    drawText(ctx, 'ESC PER RIPRENDERE', cx, Math.round(this.h * 0.3) + 28, '#9aa0b4', FONT_SMALL, { align: 'center' });
+    const W = 150;
+    const H = 124;
+    const x = Math.round(this.w / 2 - W / 2);
+    const y = Math.round(this.h / 2 - H / 2);
+    if (!this.pausePlate) {
+      const c = document.createElement('canvas');
+      c.width = W + 4;
+      c.height = H + 4;
+      const pc = c.getContext('2d')!;
+      pc.imageSmoothingEnabled = false;
+      rect(pc, 3, 4, W, H, 'rgba(0,0,0,0.55)');
+      rect(pc, 0, 0, W, H, '#101015');
+      brushed(pc, 3, 3, W - 6, H - 6, '#8d929f', 9);
+      rect(pc, 3, 3, W - 6, 1, '#e4e7f0');
+      rect(pc, 3, H - 4, W - 6, 1, '#4a4d58');
+      screwHead(pc, 6, 6);
+      screwHead(pc, W - 10, 6);
+      screwHead(pc, 6, H - 10);
+      screwHead(pc, W - 10, H - 10);
+      circle(pc, W / 2, 76, 21, '#2a2930');
+      this.pausePlate = c;
+    }
+    ctx.drawImage(this.pausePlate, x, y);
+    // display LCD
+    const lx = x + 14;
+    const ly = y + 12;
+    rect(ctx, lx - 1, ly - 1, W - 26, 26, '#16151a');
+    rect(ctx, lx, ly, W - 28, 24, '#05101c');
+    for (let j = 0; j < 24; j += 2) for (let i = 0; i < W - 28; i += 2) px(ctx, lx + i, ly + j, '#081a2b');
+    const blinkOn = Math.floor(this.pauseT * 2) % 2 === 0;
+    drawText(ctx, 'PAUSA', lx + 4, ly + 3, blinkOn ? '#ffb020' : '#7a4a08', FONT_BIG);
+    drawText(ctx, `ONDATA ${g.run.wave}`, lx + (W - 28) - 4, ly + 4, '#7fd8ff', FONT_SMALL, { align: 'right' });
+    drawText(ctx, `${GENRES[g.live.genre].name} · ${LOOKS[g.charId].name}`, lx + 4, ly + 14, '#3a6a8a', FONT_SMALL);
+    // tasto PLAY/PAUSE
+    const blink = 0.5 + 0.5 * Math.sin(this.pauseT * Math.PI * 2);
+    if (this.pausePlay.draw(ctx, this.gui, 'pause-play', x + W / 2, y + 76, 16, this.lastDt, 0, blink)) {
+      g.togglePause();
+      g.eng.sfxPad();
+      g.eng.sfxWoosh(true, 0.3, 0.18);
+    }
+    drawText(ctx, 'PLAY/PAUSE', x + W / 2, y + 100, '#2a2930', FONT_SMALL, { align: 'center' });
+    drawText(ctx, 'ESC O PLAY PER RIPRENDERE', this.w / 2, y + H + 8, '#9aa0b4', FONT_SMALL, { align: 'center', shadow: '#000' });
   }
 }

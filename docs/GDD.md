@@ -21,7 +21,8 @@ Roguelite musicale top-down in pixel art. Sei un compositore emo che, da una con
 | Tasti QTE | **WASD, solo alla console** (lontano dalla console WASD muove) |
 | Generi | **BASS 140** e **DARK 115** (darksynth), cambiabili dal synth a inizio battuta. Altri in futuro |
 | Ambientazione | Capannone rave abbandonato, mostri del rumore colorati per debolezza |
-| Camera | Top-down da lontano; l'inclinazione parte già con pochi scatti di rotella |
+| Camera | Sempre un po' inclinata (80° da lontano, 42° da vicino); si inclina già dai primi scatti di rotella |
+| Pausa | Un pezzo di CDJ: il tasto PLAY/PAUSE lampeggia come su un deck fermo e un click riprende |
 | Menu iniziale | Un CDJ in metallo spazzolato: il tasto **PLAY/PAUSE** illuminato avvia la partita, gli hot cue scelgono il personaggio |
 | Transizione | Al PLAY il menu si tuffa nel jog e la camera arretra dal piatto della console di gioco fino all'inquadratura normale |
 | Personaggi | DJ MIKO, KIKA, NINA: solo estetici |
@@ -95,10 +96,17 @@ Esempio: invece di 10 danni/s entro 5 caselle, col cutoff basso fa 5 danni/s ent
 
 ### PUSH: spinta contro danno
 Tutto ciò che spinge indietro i nemici (punch dell'attacco corto, colpi wub dell'LFO, anelli di batteria) passa dalla manopola **PUSH**, che scambia la spinta con il danno:
-- PUSH 0: nessuna spinta, danni ×1.2: i nemici avanzano ma si sciolgono;
-- PUSH 0.3 (default): spinta ×0.6, danni ×1.08;
-- PUSH 0.5: spinta ×1, danni ×1;
-- PUSH 1: spinta ×2, danni ×0.8: tieni lontana la folla ma ci metti di più.
+La curva del danno è esponenziale attorno al default, più ripida verso il basso: abbassare il PUSH deve ripagare davvero.
+
+| PUSH | Spinta | Danno | Carattere (playtest automatici) |
+|---|---|---|---|
+| 0 | nessuna | ×1.75 | partite rapide (~7 min), boss abbattuti in fretta; punisce chi sbaglia forma d'onda |
+| 0.15 | ×0.3 | ×1.37 | |
+| 0.3 (default) | ×0.6 | ×1.08 | equilibrato |
+| 0.6 | ×1.2 | ×0.84 | orde tenute a bada, partite più lunghe |
+| 1 | ×2 | ×0.60 | quasi intoccabile contro le orde, pessimo coi boss (che non si spingono), partite da 16-19 min |
+
+In pratica conviene un preset a PUSH alto per le ondate affollate e uno a PUSH basso per i boss.
 
 Ogni nemico ha una **massa** che divide la spinta: HUM 1.7, WOBBLER 2.4, MINI WOB 1.3, SHRED 1.1, GLITCH 1; i boss non vengono spinti. Gli HUM scattano sul **controtempo**, così non si scontrano più col punch che arriva sul beat. I poteri SCRATCH e REWIND e il DROP spingono sempre, a prescindere dalla manopola.
 
@@ -141,7 +149,7 @@ DARK 115: anelli +22% danno e +18% portata (compensa il tempo più lento).
 | SHRED | SAW | console | 27 | 2.85 | velocissimo, armatura −40% |
 | WOBBLER | TRI | console | 96 | 0.86 | grosso, si divide in 2 MINI WOB |
 | FEEDBACK (boss) | cambia ogni **6** battute | console | 660 | 0.38 | evoca 2 HUM ogni 4 battute |
-| LARSEN (boss) | cambia ogni **4** battute | console | 1100 | 0.40 | evoca 2 GLITCH ogni 4 battute |
+| LARSEN (boss) | cambia ogni **4** battute | console | 1100 | 0.40 | uomo-uccello in giacca che urla nel microfono (omaggio al video di "Larsen" di Caparezza); evoca 2 GLITCH ogni 4 battute |
 
 - La vita dei nemici normali cresce del **19% per ondata**, e il numero di nemici del 6% per ondata.
 - I boss crescono solo del 4% per ondata: la sfida è il cambio di debolezza, avvisato una battuta prima.
@@ -157,7 +165,7 @@ DARK 115: anelli +22% danno e +18% portata (compensa il tempo più lento).
   - Good: danno medio, ×1.5 per 2 battute.
   - OK: sequenza giusta ma SPAZIO fuori tempo, drop a metà potenza.
   - Miss: sequenza incompleta, drop moscio.
-- Le combo perdonano: un tasto sbagliato **non azzera** la sequenza (basta premere quello giusto) e SPAZIO premuto prima di finire non brucia il tentativo.
+- Un tasto sbagliato **rompe la combo**: il fill salta e il drop esce moscio. SPAZIO premuto prima di finire la sequenza invece non brucia il tentativo.
 - Finestre di timing: Perfect ±90 ms, Good ±200 ms (compensando la latenza audio).
 
 ---
@@ -260,7 +268,8 @@ Sul synth: trascina le manopole in verticale (SHIFT = regolazione fine), rotella
   - **KIKA**: capelli fucsia a pon pon, maglietta bianca col cuore, gonna a pieghe;
   - **NINA**: capelli rossi con frangetta, felpa lilla col fulmine (omaggio a Ninajirachi).
 - **Transizione dal menu**: al PLAY il menu si tuffa nel jog del CDJ. Sotto, la camera di gioco parte attaccata al jog sinistro del controller sulla console, a pixel giganti, e arretra in 2.8 s fino all'inquadratura di gioco; l'HUD compare alla fine.
-- **Camera**: da lontano quasi top-down, poi si inclina già dai primi scatti di rotella (fino a 48°).
+- **Camera**: sempre un po' inclinata (80° da lontano), poi si inclina già dai primi scatti di rotella fino a 42°.
+- **Pausa** (ESC): un pezzo di CDJ in metallo spazzolato con display e il tasto PLAY/PAUSE che lampeggia; un click o ESC riprende.
 - **Suoni dell'interfaccia** (sintetizzati al volo): tick al passaggio sui controlli, scatti delle manopole, levette, pad, selettori, woosh di apertura e chiusura di synth e negozio, motore del piatto che parte al PLAY.
 
 ---

@@ -191,10 +191,6 @@ export function cutoffDamageMult(c: number) {
   return 1 / cutoffRadiusMult(c);
 }
 
-/**
- * PUSH: quanto i colpi spingono indietro i nemici, in cambio di danno.
- * 0 = nessuna spinta e danni x1.2; 0.5 = spinta normale e danni x1; 1 = spinta doppia e danni x0.8.
- */
 /** LFO su PAN: semi-ampiezza del fascio (radianti) e concentrazione dell'energia nel cono */
 export function panConeHalf(depth: number) {
   return Math.PI - (Math.PI - Math.PI / 6) * depth;
@@ -203,9 +199,19 @@ export function panConeGain(depth: number) {
   return Math.min(3.5, Math.PI / panConeHalf(depth));
 }
 
+/**
+ * PUSH: quanto i colpi spingono indietro i nemici, in cambio di danno.
+ * Curva esponenziale attorno al default 0.3 (spinta x0.6, danno x1.08):
+ * meno spinta = molto piu danno, piu spinta = molto meno danno.
+ */
+export const PUSH_DEFAULT = 0.3;
+/** pendenze della curva sotto e sopra il default (tarate coi playtest automatici) */
+const PUSH_K_LOW = 2.3;
+const PUSH_K_HIGH = 1.2;
 export function pushKnockMult(push: number) {
   return 2 * push;
 }
 export function pushDamageMult(push: number) {
-  return 1.2 - 0.4 * push;
+  const k = push < PUSH_DEFAULT ? PUSH_K_LOW : PUSH_K_HIGH;
+  return 1.08 * Math.pow(2, (PUSH_DEFAULT - push) * k);
 }
