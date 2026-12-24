@@ -263,7 +263,11 @@ export class Game {
   pendingSpawns: { time: number; kind: EnemyKind; x: number; z: number }[] = [];
   spawnsDone = true;
   introQueue: EnemyKind[] = [];
-  introCard: { kind: EnemyKind; t: number } | null = null;
+  introCard: { kind: EnemyKind; t: number; tip: string } | null = null;
+  /** consiglio dell'ondata in attesa della scheda del nuovo nemico */
+  private waveTip = '';
+  /** suggerimenti gia imparati: spariscono dall'HUD e restano memorizzati */
+  hints = new Set<string>(storageGet<string[]>('asr_hints_v1', []));
   seenIntro = new Set<EnemyKind>();
   // giocatore
   px = BOOTH_POS.x;
@@ -467,9 +471,17 @@ export class Game {
     this.shopOpen = false;
     this.setPhase('playing');
     const def = this.waveDefCur;
-    for (const k of def.intro) if (!this.seenIntro.has(k)) this.introQueue.push(k);
+    let fresh = false;
+    for (const k of def.intro)
+      if (!this.seenIntro.has(k)) {
+        this.introQueue.push(k);
+        fresh = true;
+      }
     this.banner(`ONDATA ${n}`, def.name, n % 5 === 0 ? '#ff3b3b' : '#3df0ff', 3, true);
-    if (def.tip) this.timed.push({ time: this.now + 2.2, fn: () => this.banner(def.tip!, undefined, '#ffe23d', 6) });
+    // il consiglio va nella scheda del nuovo nemico; senza nemici nuovi diventa un messaggio in basso
+    this.waveTip = '';
+    if (def.tip && fresh) this.waveTip = def.tip;
+    else if (def.tip) this.timed.push({ time: this.now + 3.2, fn: () => this.banner(def.tip!, undefined, '#ffe23d', 7) });
   }
 
   private waveCleared() {
@@ -654,6 +666,7 @@ export class Game {
     this.presets[i] = clonePatch(this.staged);
     storageSet('asr_presets_v1', this.presets);
     this.tutorial.preset = true;
+    this.markHint('preset');
     this.eng.sfxBuy();
     this.banner(`PRESET ${(i + 1) % 10} SALVATO`, undefined, '#3df0ff', 1.5);
   }
@@ -668,6 +681,7 @@ export class Game {
       return this.eng.sfxDeny();
     }
     this.staged = sanitizePatch(p, this.run.unlocks, this.staged);
+    this.markHint('preset');
     this.eng.sfxClick();
     this.banner(`PRESET ${(i + 1) % 10} IN CODA`, `entra tra poco (${CONSOLES[this.run.consoleTier - 1].quantName})`, '#3df0ff', 1.5);
   }
@@ -708,6 +722,7 @@ export class Game {
           this.synthOpen = true;
           this.shopOpen = false;
           this.tutorial.synth = true;
+          this.markHint('synth');
         } else this.banner('IL SYNTH SI PROGRAMMA SOLO ALLA CONSOLE', 'avvicinati alla postazione', '#ff8a1f', 2);
         continue;
       }
@@ -770,6 +785,7 @@ export class Game {
   private armDrop() {
     this.tr.dropRequested = true;
     this.dropArmed = true;
+    this.markHint('drop');
     this.banner('BUILD-UP IN ARRIVO!', 'preparati alla sequenza', '#ffe23d', 1.6);
   }
 
@@ -1380,6 +1396,7 @@ export class Game {
       return this.eng.sfxDeny();
     }
     this.powerReady[id] = this.bar + def.cooldownBars;
+    this.markHint('powers');
     const barSec = this.stepDur * 16;
     if (id === 'tapestop') {
       for (const e of this.enemies) e.stunT = Math.max(e.stunT, barSec);
@@ -1455,6 +1472,7 @@ export class Game {
       wave,
     });
     this.keytarT = 0.9;
+    this.markHint('keytar');
     this.world.burst(ox, 0.55, oz, WAVE_COLOR[wave], 4, 2.5, 2, 0.18, 0);
   }
 
@@ -1749,6 +1767,7 @@ export class Game {
     const playing = this.keytarT > 0 && this.input.mouseDown;
     const speed = PLAYER_SPEED * this.run.speedMult * (playing ? 0.85 : 1);
     this.pMoving = ax !== 0 || az !== 0;
+    if (this.pMoving) this.markHint('move');
     if (this.pMoving) {
       this.px += ax * speed * dt;
       this.pz += az * speed * dt;
@@ -1803,10 +1822,27 @@ export class Game {
       const hop = Math.pow(1 - beatPhase, 4) * 0.04;
       kt.setPos(this.px + ox, this.pz + (back ? -0.02 : 0.02), (back ? 0.62 : 0.42) + hop);
     }
-    if (this.docked && !this.tutorial.dock && this.phase !== 'title' && !this.world.cine) {
-      this.tutorial.dock = true;
-      this.banner('SEI ALLA CONSOLE', 'TAB apre il synth · 1-0 carica preset · SHIFT+1-0 salva', '#3df0ff', 4);
-    }
+  }
+
+  markHint(id: string) {
+    if (this.hints.has(id)) return;
+    this.hints.add(id);
+    storageSet('asr_hints_v1', [...this.hints]);
+  }
+
+  /** il suggerimento piu utile adesso, o '' se non serve niente */
+  currentHint(): string {
+    const h = this.hints;
+    if (this.isKO) return 'K.O. · RIPRENDI FIATO...';
+    if (this.dropReady && !this.qte) return this.docked ? 'SPAZIO = DROP!' : 'HYPE PIENO: VAI ALLA CONSOLE PER IL DROP';
+    if (this.phase === 'intermission' && !this.shopOpen) return 'B = NEGOZIO · INVIO = PROSSIMA ONDATA';
+    if (!h.has('move')) return 'WASD = MUOVITI';
+    if (this.docked && !h.has('synth')) return 'TAB = APRI IL SYNTH';
+    if (!h.has('keytar')) return 'TIENI PREMUTO IL MOUSE = KEYTAR';
+    if (this.run.wave >= 2 && this.docked && !h.has('preset')) return 'SHIFT+1-0 SALVA UN PRESET · 1-0 LO CARICA';
+    if (this.run.wave >= 2 && !h.has('zoom')) return 'ROTELLA = ZOOM E INCLINAZIONE';
+    if (POWERS.some((p) => this.hasPower(p.id)) && !h.has('powers')) return 'Q E R = POTERI';
+    return '';
   }
 
   // ================================================================ casse e console (transizioni)
@@ -1890,7 +1926,10 @@ export class Game {
   update(dt: number) {
     const keys = this.input.takeKeys();
     const wheel = this.input.takeWheel();
-    if (wheel && !this.synthOpen) this.world.zoomTarget = clamp(this.world.zoomTarget - wheel * 0.08, 0, 1);
+    if (wheel && !this.synthOpen) {
+      this.world.zoomTarget = clamp(this.world.zoomTarget - wheel * 0.08, 0, 1);
+      if (this.phase !== 'title') this.markHint('zoom');
+    }
     if (this.phase === 'title') {
       this.titleIdle(dt);
       return;
@@ -1947,11 +1986,12 @@ export class Game {
     if (!this.introCard && this.introQueue.length && this.bar >= this.waveStartBar - 1 && !this.world.cine) {
       const k = this.introQueue.shift()!;
       this.seenIntro.add(k);
-      this.introCard = { kind: k, t: 0 };
+      this.introCard = { kind: k, t: 0, tip: this.waveTip };
+      this.waveTip = '';
     }
     if (this.introCard) {
       this.introCard.t += dt;
-      if (this.introCard.t > 5) this.introCard = null;
+      if (this.introCard.t > (this.introCard.tip ? 8 : 5)) this.introCard = null;
     }
     // messaggi
     for (const b of this.banners) b.t += dt;

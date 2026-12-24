@@ -81,18 +81,29 @@ export class Hud {
     // durante la carrellata iniziale l'HUD compare solo alla fine
     const cineA = g.world.cine ? clamp((g.world.cineProgress - 0.72) / 0.28, 0, 1) : 1;
     ctx.globalAlpha = cineA;
+    // negozio aperto: finestra modale, sotto resta solo la barra superiore
+    if (g.phase === 'intermission' && g.shopOpen && !g.paused) {
+      this.topBar(ctx);
+      this.intermission(ctx);
+      ctx.globalAlpha = 1;
+      this.drawSnap(ctx, dt);
+      gui.end();
+      return;
+    }
     this.worldOverlays(ctx);
     this.topBar(ctx);
     this.upcoming(ctx);
     if (!g.synthOpen) {
       this.bottomBar(ctx);
       this.powerSlots(ctx);
-    }
+    } else this.toastBase = Math.round(this.h * 0.38) - 6;
+    // i messaggi non devono finire sotto il pannello del QTE
+    if (g.qte && !g.synthOpen) this.toastBase = Math.min(this.toastBase, this.h - 70 - 18);
     this.bossBar(ctx);
     this.banners(ctx);
     this.qte(ctx);
     this.introCard(ctx);
-    if (g.phase === 'intermission') this.intermission(ctx);
+    if (g.phase === 'intermission' && !g.synthOpen) this.intermission(ctx);
     if (g.phase === 'gameover') this.gameOver(ctx);
     if (g.phase === 'victory') this.victory(ctx);
     if (g.paused) this.pause(ctx);
@@ -125,7 +136,8 @@ export class Hud {
         this.edgeArrow(ctx, x, y, e);
         continue;
       }
-      if (e.hp < e.maxHp) {
+      // barre vita solo sui nemici grossi: sui piccoli bastano flash e scintille
+      if (e.hp < e.maxHp && e.def.hp >= 60) {
         const w = Math.max(8, Math.round(e.def.radius * 16));
         rect(ctx, x - w / 2 - 1, y - 1, w + 2, 3, '#000');
         rect(ctx, x - w / 2, y, Math.round(w * clamp(e.hp / e.maxHp, 0, 1)), 1, WAVE_COLOR[e.weak]);
@@ -192,89 +204,91 @@ export class Hud {
   private topBar(ctx: Ctx) {
     const g = this.game;
     const r = g.run;
-    // console + cuori
-    this.box(ctx, 3, 3, 96, 22);
-    drawText(ctx, 'CONSOLE', 6, 6, '#c9ccd8', FONT_SMALL);
-    const f = clamp(r.consoleHp / r.consoleMax, 0, 1);
-    rect(ctx, 36, 6, 60, 5, '#000');
-    rect(ctx, 37, 7, Math.round(58 * f), 3, f > 0.5 ? '#3df07a' : f > 0.25 ? '#ffe23d' : '#ff2e4d');
-    drawText(ctx, `${Math.ceil(r.consoleHp)}`, 95, 12, '#9aa0b4', FONT_SMALL, { align: 'right' });
+    const H = 18;
+    // sinistra: cuori e console
+    this.box(ctx, 3, 3, 88, H, '#3df07a');
     const heart = art().heart;
     for (let i = 0; i < r.playerMax; i++) {
-      if (i < r.playerHp) ctx.drawImage(heart, 5 + i * 9, 14);
-      else {
-        ctx.globalAlpha = 0.25;
-        ctx.drawImage(heart, 5 + i * 9, 14);
-        ctx.globalAlpha = 1;
-      }
+      ctx.globalAlpha = i < r.playerHp ? ctx.globalAlpha : ctx.globalAlpha * 0.25;
+      ctx.drawImage(heart, 6 + i * 9, 5);
+      ctx.globalAlpha = g.world.cine ? clamp((g.world.cineProgress - 0.72) / 0.28, 0, 1) : 1;
     }
-    if (g.isKO) drawText(ctx, 'K.O.', 60, 15, '#ff3b3b', FONT_SMALL);
-    // centro: ondata, battuta, genere
+    if (g.isKO) drawText(ctx, 'K.O.', 86, 6, '#ff3b3b', FONT_SMALL, { align: 'right' });
+    const f = clamp(r.consoleHp / r.consoleMax, 0, 1);
+    // icona console
+    rect(ctx, 6, 14, 7, 4, '#9aa0b4');
+    rect(ctx, 7, 15, 2, 2, '#3df0ff');
+    rect(ctx, 10, 15, 2, 2, '#3df0ff');
+    rect(ctx, 16, 14, 52, 4, '#000');
+    rect(ctx, 17, 15, Math.round(50 * f), 2, f > 0.5 ? '#3df07a' : f > 0.25 ? '#ffe23d' : '#ff2e4d');
+    drawText(ctx, `${Math.ceil(r.consoleHp)}`, 87, 13, '#c9ccd8', FONT_SMALL, { align: 'right' });
+    // centro: ondata, battuta, genere e sezione
     const cx = Math.round(this.w / 2);
-    this.box(ctx, cx - 70, 3, 140, 22, GENRES[g.live.genre].accent);
-    const wd = g.waveDefCur;
-    drawText(ctx, g.phase === 'intermission' ? `PAUSA TRA LE ONDATE` : `ONDATA ${r.wave}${wd ? ' · ' + wd.name : ''}`, cx, 6, '#ffffff', FONT_SMALL, { align: 'center' });
+    const genre = GENRES[g.live.genre];
+    this.box(ctx, cx - 62, 3, 124, H, genre.accent);
+    let line1 = `ONDATA ${r.wave}`;
+    if (g.phase === 'intermission') line1 = 'BACKSTAGE';
+    else if (g.waveActive) {
+      const rel = g.bar - g.waveStartBar;
+      line1 += rel < 0 ? ` · VIA TRA ${-rel}` : ` · BATTUTA ${rel + 1}`;
+    }
+    drawText(ctx, line1, cx, 5, '#ffffff', FONT_SMALL, { align: 'center' });
     for (let i = 0; i < 4; i++) {
       const on = Math.floor(g.sib / 4) === i;
-      rect(ctx, cx - 64 + i * 7, 14, 5, 5, on ? (i === 0 ? '#ff2e4d' : '#3df07a') : '#1d1c23');
+      rect(ctx, cx - 57 + i * 5, 14, 3, 3, on ? (i === 0 ? '#ff2e4d' : '#3df07a') : '#26242e');
     }
-    drawText(ctx, GENRES[g.live.genre].name, cx - 30, 14, GENRES[g.live.genre].accent, FONT_SMALL);
-    if (g.waveActive) {
-      const rel = g.bar - g.waveStartBar;
-      drawText(ctx, rel < 0 ? `VIA TRA ${-rel}` : `BATTUTA ${rel + 1}`, cx + 64, 14, '#9aa0b4', FONT_SMALL, { align: 'right' });
-    } else drawText(ctx, 'INVIO = VIA', cx + 64, 14, '#a6ff3d', FONT_SMALL, { align: 'right' });
-    // sezione dell'arrangiamento
-    if (!g.enemies.some((e) => e.def.boss) && g.phase !== 'gameover') {
-      const sec = SECTIONS[g.section];
-      const col = g.sectionFlash > 0 && Math.floor(g.now * 10) % 2 === 0 ? '#ffffff' : sec.color;
-      drawText(ctx, `♪ ${sec.name}`, cx, 27, col, FONT_SMALL, { align: 'center', shadow: '#000' });
-    }
-    // destra: vinili + hype
-    const rx = this.w - 99;
-    this.box(ctx, rx, 3, 96, 22, '#ffe23d');
+    const sec = SECTIONS[g.section];
+    const secCol = g.sectionFlash > 0 && Math.floor(g.now * 10) % 2 === 0 ? '#ffffff' : sec.color;
+    const gw = textWidth(genre.name, FONT_SMALL);
+    const sw = textWidth(`♪ ${sec.name}`, FONT_SMALL);
+    const lx = Math.round(cx + 4 - (gw + 6 + sw) / 2);
+    drawText(ctx, genre.name, lx, 13, genre.accent, FONT_SMALL);
+    drawText(ctx, `♪ ${sec.name}`, lx + gw + 6, 13, secCol, FONT_SMALL);
+    // destra: vinili e hype
+    const rx = this.w - 85;
+    this.box(ctx, rx, 3, 82, H, '#ffe23d');
     ctx.drawImage(art().vinyl[Math.abs(Math.floor(g.now * 6)) % 4], rx + 3, 5);
-    drawText(ctx, String(r.vinyl), rx + 16, 6, '#ffffff', FONT_BIG);
-    drawText(ctx, 'HYPE', rx + 4, 16, '#ffe23d', FONT_SMALL);
+    drawText(ctx, String(r.vinyl), rx + 14, 5, '#ffffff', FONT_SMALL);
     const hf = clamp(r.hype / r.hypeMax, 0, 1);
-    rect(ctx, rx + 22, 16, 70, 5, '#000');
     const full = hf >= 1;
     const blink = Math.floor(g.now * 8) % 2 === 0;
-    rect(ctx, rx + 23, 17, Math.round(68 * hf), 3, full ? (blink ? '#ffffff' : '#ffe23d') : '#ff8a1f');
-    let my = 28;
-    if (full) {
-      drawText(ctx, g.docked ? 'SPAZIO = DROP!' : 'DROP: VAI ALLA CONSOLE', this.w - 5, my, blink ? '#ffe23d' : '#ff2e88', FONT_SMALL, { align: 'right', shadow: '#000' });
-      my += 7;
-    }
-    // moltiplicatori attivi
-    if (g.bar < r.frenzyUntil) {
-      drawText(ctx, `FRENZY X${r.frenzyMult}`, this.w - 5, my, '#ff2e88', FONT_SMALL, { align: 'right', shadow: '#000' });
-      my += 7;
-    }
-    if (g.bar < r.tapeUntil) {
-      drawText(ctx, 'NASTRO D\'ORO X2', this.w - 5, my, '#ffe066', FONT_SMALL, { align: 'right', shadow: '#000' });
-    }
+    rect(ctx, rx + 3, 14, 76, 4, '#000');
+    rect(ctx, rx + 4, 15, Math.round(74 * hf), 2, full ? (blink ? '#ffffff' : '#ffe23d') : '#ff8a1f');
+    drawText(ctx, full ? 'DROP!' : 'HYPE', rx + 79, 5, full ? (blink ? '#ffe23d' : '#ff2e88') : '#9a7a2a', FONT_SMALL, { align: 'right' });
+    // moltiplicatori attivi come piccole etichette
+    let my = 24;
+    const chip = (text: string, col: string) => {
+      const w = textWidth(text, FONT_SMALL) + 6;
+      this.box(ctx, this.w - 3 - w, my, w, 9, col);
+      drawText(ctx, text, this.w - 6, my + 2, col, FONT_SMALL, { align: 'right' });
+      my += 11;
+    };
+    if (g.bar < r.frenzyUntil) chip(`FRENZY X${r.frenzyMult}`, '#ff2e88');
+    if (g.bar < r.tapeUntil) chip('NASTRO D\'ORO X2', '#ffe066');
+    this.chipsBottom = my;
   }
+
+  private chipsBottom = 24;
 
   private upcoming(ctx: Ctx) {
     const g = this.game;
     const list = g.upcoming();
     if (!list.length || g.phase !== 'playing') return;
-    const x = this.w - 70;
-    let y = 44;
-    drawText(ctx, 'IN ARRIVO', x + 33, y, '#ff8a1f', FONT_SMALL, { align: 'center', shadow: '#000' });
-    y += 7;
-    const A = art();
+    const w = 82;
+    const x = this.w - 3 - w;
+    let y = this.chipsBottom + 1;
+    const rows = list.length;
+    this.box(ctx, x, y, w, 9 + rows * 9, '#ff8a1f');
+    drawText(ctx, 'IN ARRIVO', x + 3, y + 2, '#ff8a1f', FONT_SMALL);
+    y += 9;
     for (const u of list) {
       const def = ENEMIES[u.kind];
-      this.box(ctx, x, y, 66, 18, def.weak === 'cycle' ? '#ffffff' : WAVE_COLOR[def.weak]);
-      const spr = def.boss ? A.bosses[u.kind as 'feedback' | 'larsen'].sine.frames[0] : A.enemies[u.kind as Exclude<EnemyKind, 'feedback' | 'larsen'>].right.frames[0];
-      const s = Math.min(1, 16 / spr.height);
-      ctx.drawImage(spr, x + 2, y + 1, Math.round(spr.width * s), Math.round(spr.height * s));
-      if (def.weak !== 'cycle') ctx.drawImage(this.icon(def.weak), x + 22, y + 3);
-      else drawText(ctx, '?', x + 25, y + 3, '#ffffff', FONT_SMALL);
-      drawText(ctx, `X${u.count}`, x + 36, y + 3, '#ffffff', FONT_SMALL);
-      drawText(ctx, `TRA ${u.inBars}`, x + 22, y + 11, u.inBars <= 1 ? '#ff2e4d' : '#9aa0b4', FONT_SMALL);
-      y += 20;
+      if (def.weak !== 'cycle') ctx.drawImage(this.icon(def.weak), x + 3, y + 1);
+      else drawText(ctx, '?', x + 6, y + 1, '#ffffff', FONT_SMALL);
+      drawText(ctx, `${def.name} X${u.count}`, x + 17, y + 2, '#ffffff', FONT_SMALL);
+      const soon = u.inBars <= 1;
+      drawText(ctx, String(u.inBars), x + w - 4, y + 2, soon ? (Math.floor(g.now * 6) % 2 === 0 ? '#ff2e4d' : '#ffffff') : '#9aa0b4', FONT_SMALL, { align: 'right' });
+      y += 9;
     }
   }
 
@@ -282,43 +296,49 @@ export class Hud {
     const g = this.game;
     if (g.phase === 'gameover' || g.phase === 'victory') return;
     const p = g.live;
-    // riepilogo patch
-    const bx = 3;
-    const by = this.h - 26;
-    this.box(ctx, bx, by, 112, 23, WAVE_COLOR[p.osc1.wave]);
-    ctx.drawImage(this.icon(p.osc1.wave), bx + 4, by + 4);
-    if (p.osc2.on && g.run.has('osc2')) ctx.drawImage(this.icon(p.osc2.wave), bx + 17, by + 4);
-    drawText(ctx, `GATE ${GATES[p.env.gate]}`, bx + 32, by + 4, '#ffe23d', FONT_SMALL);
-    drawText(ctx, LOOP_BY_ID[currentLoopId(p)].name, bx + 4, by + 13, '#9aa0b4', FONT_SMALL);
-    const lim = g.mix.gain < 0.999;
-    drawText(ctx, lim ? 'LIMIT' : 'MIX OK', bx + 108, by + 4, lim ? '#ff2e4d' : '#3df07a', FONT_SMALL, { align: 'right' });
-    if (g.pending) {
-      const blink = Math.floor(g.now * 6) % 2 === 0;
-      drawText(ctx, 'IN CODA', bx + 108, by + 13, blink ? '#ffb020' : '#7a4a08', FONT_SMALL, { align: 'right' });
+    // patch attuale: le forme d'onda in uso, piu avvisi solo quando servono
+    const bx = 4;
+    const by = this.h - 13;
+    ctx.drawImage(this.icon(p.osc1.wave), bx, by + 2);
+    let x = bx + 14;
+    if (p.osc2.on && g.run.has('osc2')) {
+      ctx.drawImage(this.icon(p.osc2.wave), x, by + 2);
+      x += 14;
     }
-    // preset
-    const n = 10;
-    const pw = 14;
-    const total = n * (pw + 2);
-    const px0 = Math.round(this.w / 2 - total / 2);
-    const py0 = this.h - 18;
-    for (let i = 0; i < n; i++) {
-      const pr = g.presets[i];
-      const x = px0 + i * (pw + 2);
-      rect(ctx, x, py0, pw, 12, '#000');
-      rect(ctx, x + 1, py0 + 1, pw - 2, 10, pr ? shade(WAVE_COLOR[pr.osc1.wave], -0.55) : '#16151b');
-      if (pr) rect(ctx, x + 1, py0 + 1, pw - 2, 1, WAVE_COLOR[pr.osc1.wave]);
-      drawText(ctx, String((i + 1) % 10), x + pw / 2, py0 + 4, pr ? '#ffffff' : '#4a4856', FONT_SMALL, { align: 'center' });
+    const chip = (text: string, col: string) => {
+      const w = textWidth(text, FONT_SMALL) + 6;
+      this.box(ctx, x, by, w, 10, col);
+      drawText(ctx, text, x + 3, by + 2, col, FONT_SMALL);
+      x += w + 3;
+    };
+    if (g.mix.gain < 0.999) chip('LIMIT', '#ff2e4d');
+    if (g.pending) chip(Math.floor(g.now * 6) % 2 === 0 ? 'IN CODA' : 'IN CODA', Math.floor(g.now * 6) % 2 === 0 ? '#ffb020' : '#a86a10');
+    // preset: solo alla console (o col MIDI wireless), dove si usano
+    let hy = this.h - 9;
+    if (g.docked || g.run.has('wireless')) {
+      const n = 10;
+      const pw = 11;
+      const total = n * (pw + 1);
+      const px0 = Math.round(this.w / 2 - total / 2);
+      const py0 = this.h - 12;
+      for (let i = 0; i < n; i++) {
+        const pr = g.presets[i];
+        const sx = px0 + i * (pw + 1);
+        rect(ctx, sx, py0, pw, 10, '#000');
+        rect(ctx, sx + 1, py0 + 1, pw - 2, 8, pr ? shade(WAVE_COLOR[pr.osc1.wave], -0.55) : '#121117');
+        if (pr) rect(ctx, sx + 1, py0 + 1, pw - 2, 1, WAVE_COLOR[pr.osc1.wave]);
+        drawText(ctx, String((i + 1) % 10), sx + pw / 2, py0 + 3, pr ? '#ffffff' : '#3a3844', FONT_SMALL, { align: 'center' });
+      }
+      hy = py0 - 9;
     }
-    // suggerimento
-    let hint = '';
-    if (g.isKO) hint = 'K.O. - RIPRENDI FIATO...';
-    else if (g.docked) hint = g.dropReady ? 'SPAZIO = DROP · TAB = SYNTH · MOUSE = KEYTAR' : 'TAB = SYNTH · 1-0 PRESET · MOUSE = KEYTAR';
-    else hint = g.run.has('wireless') ? 'WASD MUOVI · MOUSE = KEYTAR · 1-0 PRESET' : 'WASD MUOVI · MOUSE = KEYTAR · TORNA ALLA CONSOLE PER IL SYNTH';
-    drawText(ctx, hint, this.w / 2, py0 - 8, g.docked ? '#3df0ff' : '#9aa0b4', FONT_SMALL, { align: 'center', shadow: '#000' });
-    drawText(ctx, 'ROTELLA = ZOOM', this.w - 4, this.h - 8, '#4a4856', FONT_SMALL, { align: 'right' });
-    if (POWERS.some((p) => g.hasPower(p.id))) drawText(ctx, 'Q E R = POTERI', this.w - 4, this.h - 14, '#4a4856', FONT_SMALL, { align: 'right' });
+    // un solo suggerimento, e solo finche serve
+    const hint = g.qte ? '' : g.currentHint();
+    const urgent = hint.includes('DROP') || hint.startsWith('K.O.');
+    if (hint) drawText(ctx, hint, this.w / 2, hy, urgent ? '#ffe23d' : '#3df0ff', FONT_SMALL, { align: 'center', shadow: '#000' });
+    this.toastBase = hy - 4;
   }
+
+  private toastBase = 200;
 
   private powerIcon(ctx: Ctx, id: string, x: number, y: number) {
     const A = art();
@@ -334,9 +354,9 @@ export class Hud {
     const g = this.game;
     if (g.phase !== 'playing' && g.phase !== 'intermission') return;
     if (!POWERS.some((p) => g.hasPower(p.id))) return;
-    const sz = 20;
-    const x0 = this.w - POWERS.length * (sz + 3) - 3;
-    const y0 = this.h - 42;
+    const sz = 18;
+    const x0 = this.w - POWERS.length * (sz + 3) - 1;
+    const y0 = this.h - sz - 3;
     POWERS.forEach((p, i) => {
       const x = x0 + i * (sz + 3);
       const own = g.hasPower(p.id);
@@ -363,8 +383,8 @@ export class Hud {
     if (!boss) return;
     const w = 160;
     const x = Math.round(this.w / 2 - w / 2);
-    const y = 30;
-    this.box(ctx, x - 2, y - 2, w + 4, 20, WAVE_COLOR[boss.weak]);
+    const y = 26;
+    this.box(ctx, x - 2, y - 2, w + 4, 18, WAVE_COLOR[boss.weak]);
     drawText(ctx, boss.def.name, x, y, '#ffffff', FONT_SMALL);
     drawText(ctx, 'DEBOLE A', x + 70, y, '#9aa0b4', FONT_SMALL);
     ctx.drawImage(this.icon(boss.weak), x + 104, y - 1);
@@ -376,37 +396,46 @@ export class Hud {
     const left = cyc - (((age % cyc) + cyc) % cyc);
     if (left === 1) {
       const blink = Math.floor(g.now * 8) % 2 === 0;
-      drawText(ctx, `PROSSIMA: ${WAVE_NAME[boss.nextWeak]}`, x + w / 2, y + 18, blink ? WAVE_COLOR[boss.nextWeak] : '#ffffff', FONT_SMALL, { align: 'center', shadow: '#000' });
+      drawText(ctx, `PROSSIMA: ${WAVE_NAME[boss.nextWeak]}`, x + w / 2, y + 17, blink ? WAVE_COLOR[boss.nextWeak] : '#ffffff', FONT_SMALL, { align: 'center', shadow: '#000' });
     }
   }
 
   private banners(ctx: Ctx) {
     const g = this.game;
-    let y = g.enemies.some((e) => e.def.boss) ? 58 : 36;
-    for (const b of g.banners) {
-      const a = Math.min(1, b.t * 6, (b.dur - b.t) * 3);
-      if (a <= 0) continue;
-      const slide = Math.round((1 - Math.min(1, b.t * 5)) * -6);
-      if (b.big) {
-        const sc = 2;
-        const w = textWidth(b.text, FONT_BIG) * sc;
-        const fitScale = w > this.w - 20 ? 1 : sc;
-        drawText(ctx, b.text, this.w / 2, y + slide, b.color, FONT_BIG, { align: 'center', scale: fitScale, shadow: '#000' });
-        y += 7 * fitScale + 3;
-        if (b.sub) {
-          drawText(ctx, b.sub, this.w / 2, y + slide, '#ffffff', FONT_SMALL, { align: 'center', shadow: '#000' });
-          y += 8;
-        }
-        y += 4;
-      } else {
-        const lines = wrapText(b.text.toUpperCase(), Math.min(300, this.w - 40), FONT_SMALL);
-        const lw = Math.max(...lines.map((l) => textWidth(l, FONT_SMALL)), b.sub ? textWidth(b.sub.toUpperCase(), FONT_SMALL) : 0);
-        const h = lines.length * 7 + (b.sub ? 7 : 0) + 4;
-        this.box(ctx, Math.round(this.w / 2 - lw / 2 - 5), y + slide - 2, lw + 10, h, b.color);
-        lines.forEach((l, i) => drawText(ctx, l, this.w / 2, y + slide + i * 7, b.color, FONT_SMALL, { align: 'center' }));
-        if (b.sub) drawText(ctx, b.sub.toUpperCase(), this.w / 2, y + slide + lines.length * 7, '#c9ccd8', FONT_SMALL, { align: 'center' });
-        y += h + 3;
-      }
+    // annuncio grande: uno solo, in alto
+    const big = g.banners.filter((b) => b.big).slice(-1)[0];
+    if (big) {
+      const y = g.enemies.some((e) => e.def.boss) ? 48 : 30;
+      const slide = Math.round((1 - Math.min(1, big.t * 5)) * -6);
+      const w = textWidth(big.text, FONT_BIG) * 2;
+      const sc = w > this.w - 20 ? 1 : 2;
+      const fade = clamp((big.dur - big.t) * 3, 0, 1);
+      const a0 = ctx.globalAlpha;
+      ctx.globalAlpha = a0 * fade;
+      drawText(ctx, big.text, this.w / 2, y + slide, big.color, FONT_BIG, { align: 'center', scale: sc, shadow: '#000' });
+      if (big.sub) drawText(ctx, big.sub, this.w / 2, y + slide + 7 * sc + 3, '#ffffff', FONT_SMALL, { align: 'center', shadow: '#000' });
+      ctx.globalAlpha = a0;
+    }
+    // messaggi piccoli: al massimo due, in basso sopra il suggerimento
+    const toasts = g.banners.filter((b) => !b.big).slice(-2).reverse();
+    let y = this.toastBase;
+    for (const b of toasts) {
+      const lines = wrapText(b.text.toUpperCase(), Math.min(260, this.w - 60), FONT_SMALL).slice(0, 2);
+      const sub = b.sub ? b.sub.toUpperCase() : '';
+      const lw = Math.max(...lines.map((l) => textWidth(l, FONT_SMALL)), sub ? textWidth(sub, FONT_SMALL) : 0);
+      const h = lines.length * 7 + (sub ? 7 : 0) + 4;
+      y -= h;
+      const slide = Math.round((1 - Math.min(1, b.t * 6)) * 6);
+      const fade = clamp((b.dur - b.t) * 3, 0, 1);
+      const a0 = ctx.globalAlpha;
+      ctx.globalAlpha = a0 * fade;
+      const bx = Math.round(this.w / 2 - lw / 2 - 6);
+      this.box(ctx, bx, y + slide - 2, lw + 12, h, b.color);
+      rect(ctx, bx + 1, y + slide - 1, 2, h - 2, b.color);
+      lines.forEach((l, i) => drawText(ctx, l, this.w / 2 + 1, y + slide + i * 7, b.color, FONT_SMALL, { align: 'center' }));
+      if (sub) drawText(ctx, sub, this.w / 2 + 1, y + slide + lines.length * 7, '#c9ccd8', FONT_SMALL, { align: 'center' });
+      ctx.globalAlpha = a0;
+      y -= 3;
     }
   }
 
@@ -427,7 +456,7 @@ export class Hud {
     const cx = Math.round(this.w / 2);
     const y = this.h - (g.synthOpen ? this.h * 0.62 + 10 : 70);
     const w = Math.max(120, q.seq.length * 16 + 60);
-    this.box(ctx, cx - w / 2, y - 14, w, 40, q.kind === 'drop' ? '#ffe23d' : '#3df0ff');
+    this.box(ctx, cx - w / 2, y - 14, w, 42, q.kind === 'drop' ? '#ffe23d' : '#3df0ff');
     drawText(ctx, q.kind === 'drop' ? 'DROP!' : 'DRUM FILL', cx, y - 11, q.kind === 'drop' ? '#ffe23d' : '#3df0ff', FONT_SMALL, { align: 'center' });
     if (q.stage === 'result') {
       const col = q.result === 'PERFECT' ? '#a6ff3d' : q.result === 'GOOD' ? '#3df0ff' : q.result === 'OK' ? '#ffe23d' : '#ff3b3b';
@@ -445,18 +474,18 @@ export class Hud {
     const ready = q.idx >= n;
     const spx = sx + n * 16 + 4;
     this.keycap(ctx, spx, y, 'SPC', ready ? 'next' : 'todo', 34);
-    // anello di timing che si chiude sul downbeat
+    // barra di timing che si riempie fino al primo beat
     const total = Math.max(0.01, q.target - q.start);
     const left = clamp((q.target - g.now) / total, 0, 1);
-    const rr = 8 + left * 30;
-    const rcx = spx + 17;
-    const rcy = y + 6;
-    ring(ctx, rcx, rcy, rr, ready ? '#ffe23d' : '#5a5866', 1);
-    if (left < 0.08) ring(ctx, rcx, rcy, 9, '#ffffff', 1);
+    const bw = w - 12;
+    const bx0 = cx - bw / 2;
+    rect(ctx, bx0, y + 14, bw, 3, '#000');
+    rect(ctx, bx0 + 1, y + 15, Math.round((bw - 2) * (1 - left)), 1, left < 0.08 ? '#ffffff' : ready ? '#ffe23d' : '#5a5866');
+    rect(ctx, bx0 + bw - 2, y + 13, 1, 5, '#ffffff');
     if (!g.docked) {
       const blink = Math.floor(g.now * 8) % 2 === 0;
-      drawText(ctx, 'TORNA ALLA CONSOLE!', cx, y + 17, blink ? '#ff2e4d' : '#ffffff', FONT_SMALL, { align: 'center' });
-    } else drawText(ctx, ready ? 'SPAZIO SUL PRIMO BEAT!' : 'DIGITA LA SEQUENZA (WASD)', cx, y + 17, '#c9ccd8', FONT_SMALL, { align: 'center' });
+      drawText(ctx, 'TORNA ALLA CONSOLE!', cx, y + 20, blink ? '#ff2e4d' : '#ffffff', FONT_SMALL, { align: 'center' });
+    } else drawText(ctx, ready ? 'SPAZIO SUL PRIMO BEAT!' : 'DIGITA LA SEQUENZA (WASD)', cx, y + 20, '#c9ccd8', FONT_SMALL, { align: 'center' });
   }
 
   // ------------------------------------------------------------ scheda nuovo nemico
@@ -465,25 +494,40 @@ export class Hud {
     const c = g.introCard;
     if (!c) return;
     const def = ENEMIES[c.kind];
-    const slide = Math.round((1 - Math.min(1, c.t * 4)) * -140 + Math.max(0, c.t - 4.6) * -400);
-    const x = 6 + slide;
-    const y = Math.round(this.h / 2 - 40);
+    const life = c.tip ? 8 : 5;
+    const slide = Math.round((1 - Math.min(1, c.t * 4)) * -150 + Math.max(0, c.t - (life - 0.4)) * -400);
+    const x = 4 + slide;
+    const tipLines = c.tip ? wrapText(c.tip.toUpperCase(), 124, FONT_SMALL).slice(0, 4) : [];
+    const descLines = wrapText(def.desc.toUpperCase(), 124, FONT_SMALL).slice(0, c.tip ? 2 : 3);
+    const h = 44 + descLines.length * 7 + (tipLines.length ? tipLines.length * 7 + 6 : 0);
+    const y = Math.round(this.h / 2 - h / 2);
     const col = def.weak === 'cycle' ? '#ffffff' : WAVE_COLOR[def.weak];
-    this.box(ctx, x, y, 132, 74, col);
+    this.box(ctx, x, y, 132, h, col);
     drawText(ctx, def.boss ? 'BOSS!' : 'NUOVO NEMICO', x + 4, y + 3, col, FONT_SMALL);
     const A = art();
     const spr = def.boss ? A.bosses[c.kind as 'feedback' | 'larsen'].sine.frames[Math.abs(Math.floor(g.now * 4)) % 2] : A.enemies[c.kind as Exclude<EnemyKind, 'feedback' | 'larsen'>].right.frames[Math.abs(Math.floor(g.now * 6)) % 4];
-    const s = def.boss ? 1 : 2;
-    ctx.drawImage(spr, x + 6, y + 12, spr.width * s, spr.height * s);
-    drawText(ctx, def.name, x + 48, y + 13, '#ffffff', FONT_BIG);
+    const sc = def.boss ? Math.min(1, 30 / spr.height) : 2;
+    ctx.drawImage(spr, x + 6, y + 11, Math.round(spr.width * sc), Math.round(spr.height * sc));
+    drawText(ctx, def.name, x + 46, y + 12, '#ffffff', FONT_BIG);
     if (def.weak !== 'cycle') {
-      drawText(ctx, 'DEBOLE A', x + 48, y + 24, '#9aa0b4', FONT_SMALL);
-      ctx.drawImage(this.icon(def.weak), x + 82, y + 23);
-      drawText(ctx, WAVE_NAME[def.weak], x + 96, y + 24, col, FONT_SMALL);
-    } else drawText(ctx, 'DEBOLEZZA CHE CAMBIA', x + 48, y + 24, '#ffffff', FONT_SMALL);
-    drawText(ctx, def.target === 'player' ? 'INSEGUE TE' : 'PUNTA ALLA CONSOLE', x + 48, y + 31, def.target === 'player' ? '#ff2e4d' : '#ff8a1f', FONT_SMALL);
-    const lines = wrapText(def.desc.toUpperCase(), 124, FONT_SMALL);
-    lines.slice(0, 4).forEach((l, i) => drawText(ctx, l, x + 4, y + 46 + i * 7, '#c9ccd8', FONT_SMALL));
+      drawText(ctx, 'DEBOLE A', x + 46, y + 23, '#9aa0b4', FONT_SMALL);
+      ctx.drawImage(this.icon(def.weak), x + 80, y + 22);
+      drawText(ctx, WAVE_NAME[def.weak], x + 94, y + 23, col, FONT_SMALL);
+    } else drawText(ctx, 'DEBOLEZZA CHE CAMBIA', x + 46, y + 23, '#ffffff', FONT_SMALL);
+    drawText(ctx, def.target === 'player' ? 'INSEGUE TE' : 'PUNTA ALLA CONSOLE', x + 46, y + 30, def.target === 'player' ? '#ff2e4d' : '#ff8a1f', FONT_SMALL);
+    let ty = y + 42;
+    descLines.forEach((l) => {
+      drawText(ctx, l, x + 4, ty, '#c9ccd8', FONT_SMALL);
+      ty += 7;
+    });
+    if (tipLines.length) {
+      rect(ctx, x + 4, ty + 1, 124, 1, '#3a3844');
+      ty += 4;
+      tipLines.forEach((l) => {
+        drawText(ctx, l, x + 4, ty, '#ffe23d', FONT_SMALL);
+        ty += 7;
+      });
+    }
   }
 
   // ------------------------------------------------------------ negozio
@@ -612,8 +656,7 @@ export class Hud {
     ctx.fillStyle = 'rgba(0,0,0,0.4)';
     ctx.fillRect(0, 0, this.w, this.h);
     this.box(ctx, x, y, w, h, '#ffe23d');
-    ctx.fillStyle = 'rgba(7,6,11,0.7)';
-    ctx.fillRect(x, y, w, h);
+    rect(ctx, x, y, w, h - 1, '#09080d');
     drawText(ctx, 'BACKSTAGE · NEGOZIO', x + 6, y + 5, '#ffe23d', FONT_BIG);
     ctx.drawImage(art().vinyl[Math.abs(Math.floor(g.now * 6)) % 4], x + w - 60, y + 4);
     drawText(ctx, String(g.run.vinyl), x + w - 46, y + 5, '#ffffff', FONT_BIG);

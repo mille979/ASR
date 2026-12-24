@@ -270,6 +270,10 @@ Sul synth: trascina le manopole in verticale (SHIFT = regolazione fine), rotella
 - **Transizione dal menu**: al PLAY il menu si tuffa nel jog del CDJ. Sotto, la camera di gioco parte attaccata al jog sinistro del controller sulla console, a pixel giganti, e arretra in 2.8 s fino all'inquadratura di gioco; l'HUD compare alla fine.
 - **Camera**: sempre un po' inclinata (80° da lontano), poi si inclina già dai primi scatti di rotella fino a 42°.
 - **Pausa** (ESC): un pezzo di CDJ in metallo spazzolato con display e il tasto PLAY/PAUSE che lampeggia; un click o ESC riprende.
+- **HUD pulito**, con tre regole:
+  - *una voce sola*: un annuncio grande alla volta in alto (ondata, boss, drop); i messaggi piccoli sono toast in basso, al massimo due; il consiglio dell'ondata sta nella scheda del nuovo nemico;
+  - *solo ciò che serve adesso*: un solo suggerimento in basso, che sparisce per sempre dopo aver fatto l'azione (muoversi, TAB, keytar, preset, zoom, poteri; memorizzati nel browser); preset visibili solo alla console; avvisi LIMIT e IN CODA solo quando servono; barre vita solo sui nemici grossi;
+  - *meno riquadri*: barra superiore sottile (cuori e console · ondata, battuta, genere e sezione · vinili e hype), IN ARRIVO compatto, negozio come finestra modale, timing dei QTE come barra.
 - **Suoni dell'interfaccia** (sintetizzati al volo): tick al passaggio sui controlli, scatti delle manopole, levette, pad, selettori, woosh di apertura e chiusura di synth e negozio, motore del piatto che parte al PLAY.
 
 ---
